@@ -138,7 +138,11 @@ def setup_form(conn, uid):
     reuse = tk.BooleanVar(value=True)
     tk.Checkbutton(root, text="reuse last good calibration for this device",
                    variable=reuse).pack(**pad)
-    nocam = tk.BooleanVar(value=bool(int(db.get_setting(conn, "last_no_camera", "0") or 0)))
+    # app.py passes the home screen's choice through the environment; otherwise
+    # fall back to whatever was used last time
+    _env_nocam = os.environ.get("CLAUDE_READ_NO_CAMERA")
+    nocam = tk.BooleanVar(value=(_env_nocam == "1") if _env_nocam is not None
+                          else bool(int(db.get_setting(conn, "last_no_camera", "0") or 0)))
     tk.Checkbutton(root, text="just read  (no camera, no calibration -- page, voice and notes only)",
                    variable=nocam).pack(**pad)
 
@@ -1077,7 +1081,7 @@ class WordIndex:
 
 
 # ---------------------------------------------------------------------- main
-RECORDER_VERSION = "v24: dark mode, text controls, words re-mapped on every reflow"
+RECORDER_VERSION = "v25: one app; offers the voice when attention drops"
 
 
 def main():
@@ -1224,6 +1228,7 @@ def main():
     recall_state = None            # section summaries typed from memory
     prefs_state = None             # voice / speed / mode, saved as she changes them
     layout_seen = 0                # page reflow counter: a change means re-map the words
+    offer_state = None             # answer to the "shall I read along?" offer
     page_href = browser.current_url  # watched so a chapter change remaps the words
     from collections import deque
     # (t_ms, hit) pairs evicted BY TIME, not by count. Counting frames made the
@@ -1244,15 +1249,23 @@ def main():
         and act on it. Runs every 5th frame with a camera, every tick without one."""
         nonlocal prefs_state, recall_state, page_href, word_offset, word_map, word_index
         nonlocal scroll_y, profile, tts_state, attention, att_cand, att_cand_since
-        nonlocal last_flip, marks_state, layout_seen
+        nonlocal last_flip, marks_state, layout_seen, offer_state
         try:
             (sy, prof, tts, marks, href, recall,
-             prefs_json, layout_n) = browser.execute_script(
+             prefs_json, layout_n, offer) = browser.execute_script(
                 "return [(window.__mlScrollTop ? window.__mlScrollTop()"
                 " : window.scrollY), window.__profile || null,"
                 " window.__tts || null, window.__marks || null,"
                 " location.href, window.__recall || null,"
-                " window.__prefs || null, window.__layout || 0];")
+                " window.__prefs || null, window.__layout || 0,"
+                " window.__offer || null];")
+            if offer and offer != offer_state:
+                offer_state = offer
+                try:
+                    db.add_event(conn, sid, t_ms, "voice_offer",
+                                 json.loads(offer).get("answer"))
+                except Exception:
+                    pass
             if prefs_json and prefs_json != prefs_state:
                 prefs_state = prefs_json
                 try:

@@ -1,10 +1,6 @@
 #!/bin/bash
-# Double-click to start reading. (macOS runs .command files in Terminal.)
-# First time only: right-click -> Open, because it is not signed.
+# Double-click to open Adaptive Reading.
 cd "$(dirname "$0")"
 PY=/opt/anaconda3/envs/mlclass/bin/python
-if [ ! -x "$PY" ]; then
-  PY=$(command -v python3)
-  echo "mlclass environment not found at /opt/anaconda3/envs/mlclass -- using $PY"
-fi
-exec "$PY" recorder/record.py
+[ -x "$PY" ] || PY=$(command -v python3)
+exec "$PY" app.py

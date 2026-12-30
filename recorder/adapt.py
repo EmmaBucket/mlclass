@@ -446,6 +446,10 @@ body { margin:0; background:var(--bg); color:var(--ink);
                justify-content:center; font-size:17px; }
 #wpm { min-width:64px; text-align:center; font:13px -apple-system,sans-serif;
        color:var(--ink-muted); border-inline:1px solid var(--line); padding:0 6px; }
+.nudge button { margin-left:6px; border:1px solid var(--nudge-ink); border-radius:10px;
+                background:transparent; color:var(--nudge-ink); font:13px -apple-system,sans-serif;
+                padding:3px 9px; cursor:pointer; }
+.nudge button:hover { background:var(--nudge-ink); color:var(--nudge-bg); }
 #rbar select { font:13px -apple-system,sans-serif; padding:6px 8px; border-radius:11px;
                border:1px solid var(--line-strong); background:var(--surface); color:var(--ink);
                max-width:140px; min-height:34px; }
@@ -858,6 +862,29 @@ window.setPresence = function(state){
     }
   }
 };
+// Offered when attention drops and the voice is off. Accepting or declining is
+// recorded, so the next analysis can ask whether the offer actually helped.
+function offerVoice(){
+  if (document.getElementById("voffer") || tts.on) return;
+  if (localStorage.getItem("voice_offers_off") === "1") return;
+  const el = document.createElement("div");
+  el.id = "voffer"; el.className = "nudge";
+  el.innerHTML = "Shall I read along from here? " +
+    "<button id='vyes'>yes</button> <button id='vno'>not now</button> " +
+    "<button id='vnever'>stop asking</button>";
+  document.body.appendChild(el);
+  const close = (answer) => {
+    window.__offer = JSON.stringify({at: Date.now(), answer: answer});
+    el.remove();
+  };
+  document.getElementById("vyes").onclick = () => { close("accepted"); resumeTTS(); };
+  document.getElementById("vno").onclick = () => close("declined");
+  document.getElementById("vnever").onclick = () => {
+    localStorage.setItem("voice_offers_off", "1"); publishPrefs(); close("disabled");
+  };
+  setTimeout(() => { if (document.getElementById("voffer")) close("ignored"); }, 20000);
+}
+
 window.setAttention = function(level){
   window.__attention = level;
   // THE BUG THIS FIXES: this used to switch focus mode on for every dip in
@@ -865,9 +892,12 @@ window.setAttention = function(level){
   // so pressing F appeared to do nothing -- the page grabbed control back a few
   // seconds later, with the text greyed out and no way out.
   if (localStorage.getItem("autofocus_off") === "1") return;
-  if (level === "low" && !document.body.classList.contains("focusing")){
-    setFocusing(true);
-    nudge("Focus mode on — press F or Esc to leave it");
+  if (level === "low"){
+    if (!tts.on) offerVoice();                 // the thing that measurably helps
+    else if (!document.body.classList.contains("focusing")){
+      setFocusing(true);
+      nudge("Focus mode on — press F or Esc to leave it");
+    }
   }
 };
 let nudgeTimer = null;
