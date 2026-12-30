@@ -509,7 +509,7 @@ def run_calibration(cap, face_mesh, screen_w, screen_h):
     """Fullscreen dots; hold your gaze on each, press SPACE, we sample 15 frames.
     Returns (mapping, mean_error_px) or (None, None) if aborted."""
     pts = calibrate.grid_points(screen_w, screen_h)
-    norm_obs, screen_obs = [], []
+    norm_obs, screen_obs, dot_jitter = [], [], []
     win = "calibration"
     cv2.namedWindow(win, cv2.WND_PROP_FULLSCREEN)
     cv2.setWindowProperty(win, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
@@ -556,11 +556,55 @@ def run_calibration(cap, face_mesh, screen_w, screen_h):
             continue
         norm_obs.append(np.median(samples, axis=0))
         screen_obs.append((px, py))
+        dot_jitter.append(np.std(samples, axis=0))   # how steady the iris read is here
 
     cv2.destroyWindow(win)
     if len(norm_obs) < 6:
         return None, None
-    return calibrate.fit(norm_obs, screen_obs)
+    mapping, err = calibrate.fit(norm_obs, screen_obs)
+    report_resolution(norm_obs, dot_jitter, screen_h)
+    return mapping, err
+
+
+def report_resolution(norm_obs, dot_jitter, screen_h, line_px=35.0):
+    """Say, before she starts reading, how finely this seating can be read.
+
+    Calibration error alone does not answer the question she actually has --
+    "can it tell which line I am on?" -- for two reasons. It is training error
+    on the same nine dots the mapping was fitted to, so it flatters itself by
+    roughly 2.3x. And it measures the mapping, not the signal: a perfect mapping
+    of a noisy iris read is still noisy.
+
+    What decides line-level tracking is one ratio: how much the iris wobbles
+    between frames, against how far the iris travels per line of text. Across
+    this reader's own sessions that ratio ranged 15x with identical code -- so
+    it is worth knowing which kind of session this is BEFORE reading, not after.
+    """
+    if not dot_jitter:
+        return None
+    norm = np.array(norm_obs, float)
+    jitter_y = float(np.median([j[1] for j in dot_jitter]))
+    travel_y = float(norm[:, 1].max() - norm[:, 1].min())
+    if travel_y <= 1e-6:
+        print("  seating check: the iris barely moved between dots -- recalibrate")
+        return None
+    px_per_unit = screen_h / travel_y                  # how the mapping must stretch
+    err_px = jitter_y * px_per_unit                    # per-frame noise in screen px
+    lines = err_px / line_px
+    print(f"  seating check: iris travels {travel_y:.3f} across the screen, "
+          f"wobbles {jitter_y:.4f} per frame")
+    print(f"  -> about {err_px:.0f} px of vertical noise per frame "
+          f"({lines:.1f} lines of text)")
+    if lines <= 1.0:
+        print("  -> good enough to follow individual lines")
+    elif lines <= 2.5:
+        print("  -> good for paragraphs; lines will be roughly right")
+        print("     to sharpen it: more light on your face, and sit a little closer")
+    else:
+        print("  -> this session can tell paragraphs apart, not lines")
+        print("     biggest wins: a brighter, even light in front of you; sit closer;")
+        print("     keep your head still at the dots so the nine points spread wide")
+    return {"jitter_y": jitter_y, "travel_y": travel_y, "err_px": err_px, "lines": lines}
 
 
 # ------------------------------------------------------------------- reading material
@@ -1081,7 +1125,7 @@ class WordIndex:
 
 
 # ---------------------------------------------------------------------- main
-RECORDER_VERSION = "v25: one app; offers the voice when attention drops"
+RECORDER_VERSION = "v26: seating check, sequence locator, spoken-word ground truth"
 
 
 def main():
@@ -1229,6 +1273,7 @@ def main():
     prefs_state = None             # voice / speed / mode, saved as she changes them
     layout_seen = 0                # page reflow counter: a change means re-map the words
     offer_state = None             # answer to the "shall I read along?" offer
+    spoken_state = None            # position of the word the voice is on
     page_href = browser.current_url  # watched so a chapter change remaps the words
     from collections import deque
     # (t_ms, hit) pairs evicted BY TIME, not by count. Counting frames made the
@@ -1249,16 +1294,19 @@ def main():
         and act on it. Runs every 5th frame with a camera, every tick without one."""
         nonlocal prefs_state, recall_state, page_href, word_offset, word_map, word_index
         nonlocal scroll_y, profile, tts_state, attention, att_cand, att_cand_since
-        nonlocal last_flip, marks_state, layout_seen, offer_state
+        nonlocal last_flip, marks_state, layout_seen, offer_state, spoken_state
         try:
             (sy, prof, tts, marks, href, recall,
-             prefs_json, layout_n, offer) = browser.execute_script(
+             prefs_json, layout_n, offer, spoken) = browser.execute_script(
                 "return [(window.__mlScrollTop ? window.__mlScrollTop()"
                 " : window.scrollY), window.__profile || null,"
                 " window.__tts || null, window.__marks || null,"
                 " location.href, window.__recall || null,"
                 " window.__prefs || null, window.__layout || 0,"
-                " window.__offer || null];")
+                " window.__offer || null, window.__spoken || null];")
+            if spoken and spoken != spoken_state:
+                spoken_state = spoken      # ground truth for where she is looking
+                db.add_event(conn, sid, t_ms, "spoken", spoken)
             if offer and offer != offer_state:
                 offer_state = offer
                 try:

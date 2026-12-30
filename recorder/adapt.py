@@ -1176,6 +1176,29 @@ function paragraphs(){ return [...document.querySelectorAll("#text p")]; }
 // chapter with code EVERY speaker icon pointed somewhere else -- and the ones
 // past the end quietly navigated to the next chapter.
 function parIndex(el){ return paragraphs().indexOf(el.closest("p")); }
+// Where the voice is, in the same document coordinates the recorder uses for
+// word boxes. This is the ground truth the project has never had: while she
+// follows the read-along, every spoken word is a place we know she is probably
+// looking. It cannot be perfect -- she may run ahead of the voice or glance
+// away -- but across thousands of words the BIAS and SPREAD of the gaze
+// estimate become measurable, which is the only way to tell whether a fix to
+// the tracking actually made it more accurate rather than just more confident.
+function publishSpoken(span){
+  if (!span) return;
+  const r = span.getBoundingClientRect();
+  // This page scrolls the window itself (see the progress rail, which reads
+  // window.scrollY). The recorder's scroller() hunt is for other people's
+  // pages, where the scrolling element can be a div -- it does not exist here.
+  const top = window.scrollY || document.documentElement.scrollTop || 0;
+  const left = window.scrollX || document.documentElement.scrollLeft || 0;
+  window.__spoken = JSON.stringify({
+    x: Math.round(r.left + r.width / 2 + left),
+    y: Math.round(r.top + r.height / 2 + top),
+    w: Math.round(r.width), h: Math.round(r.height),
+    par: tts.par, word: tts.word, t: Date.now()
+  });
+}
+
 function clearHi(){ for (const s of document.querySelectorAll(".speaking")) s.classList.remove("speaking"); }
 function stopTTS(){ tts.on = false; haltEngine(); clearHi(); publish(); }
 // resume from the word she was on, in the paragraph she was in -- unless she has
@@ -1295,7 +1318,8 @@ function speakPar(i, startWord){
                     for (const el of document.querySelectorAll(".here")) el.classList.remove("here");
                     pars[i].classList.add("here");     // spotlight follows the voice
                   }
-                  spans[k].scrollIntoView({block:"center", behavior:"smooth"}); }
+                  spans[k].scrollIntoView({block:"center", behavior:"smooth"});
+                  publishSpoken(spans[k]); }
   };
   // a short breath between paragraphs: continuous speech with no pauses is a
   // big part of what makes synthetic reading feel relentless
