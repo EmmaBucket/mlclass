@@ -562,7 +562,7 @@ def run_calibration(cap, face_mesh, screen_w, screen_h):
     if len(norm_obs) < 6:
         return None, None
     mapping, err = calibrate.fit(norm_obs, screen_obs)
-    report_resolution(norm_obs, dot_jitter, screen_h)
+    run_calibration.seating = report_resolution(norm_obs, dot_jitter, screen_h)
     return mapping, err
 
 
@@ -1125,7 +1125,7 @@ class WordIndex:
 
 
 # ---------------------------------------------------------------------- main
-RECORDER_VERSION = "v26: seating check, sequence locator, spoken-word ground truth"
+RECORDER_VERSION = "v27: say it back, gentler check-ins, short lines"
 
 
 def main():
@@ -1243,6 +1243,10 @@ def main():
                      (calib_note, sid)); conn.commit()
     if mapping is not None:
         db.save_calibration(conn, sid, mapping, err)
+        # what the seating check predicted, kept so it can be compared with the
+        # noise this session actually shows -- that comparison has not been done yet
+        if getattr(run_calibration, "seating", None):
+            db.add_event(conn, sid, 0, "seating", json.dumps(run_calibration.seating))
     conn.execute("UPDATE sessions SET scroll_source = ? WHERE session_id = ?",
                  (str(install_scroller(browser))[:60], sid)); conn.commit()
     db.save_words(conn, sid, word_map)
@@ -1269,7 +1273,9 @@ def main():
     profile = None                 # current reading mode, logged on every change
     tts_state = None               # read-along state, logged on every change
     marks_state = None             # marked passages + notes, mirrored to the db
-    recall_state = None            # section summaries typed from memory
+    recall_state = None            # say-it-back answers, as the page reports them
+    recall_saved = 0               # how many of them are already in the database
+    typo_state = None              # her text settings, logged when they change
     prefs_state = None             # voice / speed / mode, saved as she changes them
     layout_seen = 0                # page reflow counter: a change means re-map the words
     offer_state = None             # answer to the "shall I read along?" offer
@@ -1295,6 +1301,7 @@ def main():
         nonlocal prefs_state, recall_state, page_href, word_offset, word_map, word_index
         nonlocal scroll_y, profile, tts_state, attention, att_cand, att_cand_since
         nonlocal last_flip, marks_state, layout_seen, offer_state, spoken_state
+        nonlocal recall_saved, typo_state
         try:
             (sy, prof, tts, marks, href, recall,
              prefs_json, layout_n, offer, spoken) = browser.execute_script(
@@ -1310,22 +1317,34 @@ def main():
             if offer and offer != offer_state:
                 offer_state = offer
                 try:
-                    db.add_event(conn, sid, t_ms, "voice_offer",
-                                 json.loads(offer).get("answer"))
+                    o = json.loads(offer)
+                    db.add_event(conn, sid, t_ms, f"ask_{o.get('kind')}", o.get("answer"))
                 except Exception:
                     pass
             if prefs_json and prefs_json != prefs_state:
                 prefs_state = prefs_json
                 try:
-                    db.save_prefs(conn, uid, json.loads(prefs_json))
+                    new = json.loads(prefs_json)
+                    db.save_prefs(conn, uid, new)
+                    if new.get("typo") != typo_state:
+                        typo_state = new.get("typo")     # so layouts can be compared later
+                        db.add_event(conn, sid, t_ms, "typo", json.dumps(typo_state))
                 except Exception:
                     pass
             if recall != recall_state:
                 recall_state = recall
-                for item in json.loads(recall or "[]"):
+                # The page sends its whole list each time, so save only what is new
+                # (saving all of it stored answer 1 again with every later answer).
+                items = json.loads(recall or "[]")
+                if len(items) < recall_saved:
+                    recall_saved = 0                     # new chapter, new list
+                for item in items[recall_saved:]:
+                    rating = item.get("rating")
                     db.add_check(conn, sid, "recall",
-                                 f"section {item.get('at')} summary",
-                                 item.get("text"))
+                                 f"section {item.get('at')}: {item.get('opening', '')}",
+                                 item.get("text") or f"said aloud: {rating}",
+                                 correct={"got it": 1, "lost it": 0}.get(rating))
+                recall_saved = len(items)
             if layout_n != layout_seen and href == page_href:
                 # mode switch, panel opened, text resized: the page reflowed and
                 # every word moved. Re-measure now, or every gaze from here on

@@ -406,11 +406,11 @@ CSS = """
    16px root silently gave comfort mode 38 characters per line for weeks.
    Defaults were MEASURED on rendered lines (Georgia's ch runs narrow):
    comfort 62ch = 62 chars/line, focus 58ch = ~72, skim 56ch = ~67. ===== */
-body.comfort { --size:22px; --lead:1.9; --measure:62ch; --wsp:.16em; --lsp:0;
+body.comfort { --size:22px; --lead:1.9; --measure:62ch; --wsp:.16em; --lsp:0em;
                --font:"Atkinson Hyperlegible",Verdana,sans-serif; --pgap:1.4em; }
-body.focus   { --size:19px; --lead:1.65; --measure:58ch; --wsp:normal; --lsp:0;
+body.focus   { --size:19px; --lead:1.65; --measure:58ch; --wsp:0em; --lsp:0em;
                --font:Georgia,serif; --pgap:1.1em; }
-body.skim    { --size:19px; --lead:1.75; --measure:56ch; --wsp:normal; --lsp:0;
+body.skim    { --size:19px; --lead:1.75; --measure:56ch; --wsp:0em; --lsp:0em;
                --font:-apple-system,system-ui,sans-serif; --pgap:1.3em; }
 
 * { box-sizing:border-box; }
@@ -446,10 +446,15 @@ body { margin:0; background:var(--bg); color:var(--ink);
                justify-content:center; font-size:17px; }
 #wpm { min-width:64px; text-align:center; font:13px -apple-system,sans-serif;
        color:var(--ink-muted); border-inline:1px solid var(--line); padding:0 6px; }
-.nudge button { margin-left:6px; border:1px solid var(--nudge-ink); border-radius:10px;
-                background:transparent; color:var(--nudge-ink); font:13px -apple-system,sans-serif;
-                padding:3px 9px; cursor:pointer; }
-.nudge button:hover { background:var(--nudge-ink); color:var(--nudge-bg); }
+/* its own element, not a .nudge: nudge() reuses and then removes any .nudge on
+   the page, which would have wiped a question while it was being read */
+.ask { position:fixed; left:50%; transform:translateX(-50%); bottom:26px; z-index:41;
+       background:var(--nudge-bg); color:var(--nudge-ink); padding:12px 18px; border-radius:20px;
+       font:15px -apple-system,sans-serif; box-shadow:0 4px 16px rgba(0,0,0,.25); }
+.ask button { margin-left:6px; border:1px solid var(--nudge-ink); border-radius:10px;
+              background:transparent; color:var(--nudge-ink); font:14px -apple-system,sans-serif;
+              padding:4px 11px; cursor:pointer; }
+.ask button:hover { background:var(--nudge-ink); color:var(--nudge-bg); }
 #rbar select { font:13px -apple-system,sans-serif; padding:6px 8px; border-radius:11px;
                border:1px solid var(--line-strong); background:var(--surface); color:var(--ink);
                max-width:140px; min-height:34px; }
@@ -475,7 +480,11 @@ body { margin:0; background:var(--bg); color:var(--ink);
 /* ---- the reading surface ---- */
 #text { margin:32px auto; padding:0 24px; max-width:var(--measure);
         font:var(--size)/var(--lead) var(--font);
-        word-spacing:var(--wsp); letter-spacing:var(--lsp);
+        /* Wider letters need wider word gaps too: letter spacing raised on its
+           own SLOWED reading in Galliussi et al. 2020 (64 children with dyslexia,
+           64 without), because the words start to run together. The factor of 2
+           is our choice, not a number from the paper. */
+        word-spacing:calc(var(--wsp) + 2 * var(--lsp)); letter-spacing:var(--lsp);
         text-align:left; hyphens:none; }
 #text p { margin:0 0 var(--pgap); }
 p { position:relative; }
@@ -538,14 +547,24 @@ body.focusing #text p.here, body.focusing #text pre.here { opacity:1; }
 #left { position:fixed; right:14px; bottom:12px; font:12px -apple-system,sans-serif;
         color:var(--ink-muted); background:var(--surface); padding:5px 10px; border-radius:12px;
         border:1px solid var(--line); z-index:12; }
-.recall { margin:26px auto; max-width:var(--measure); background:var(--surface);
+/* With short lines the text column gets very narrow. Code, figures and the
+   say-it-back card keep a usable width and stay centred on the column. */
+#text pre.code, #text figure.fig, #text .recall {
+  width:max(100%, min(600px, calc(100vw - 48px))); margin-left:50%; transform:translateX(-50%); }
+.recall { margin:26px auto; background:var(--surface);
           border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:10px;
           padding:14px 16px; font:15px/1.5 -apple-system,sans-serif; color:var(--ink); }
 .recall b { display:block; margin-bottom:6px; }
 .recall textarea { width:100%; height:52px; border:1px solid var(--line-strong); border-radius:6px;
                    padding:6px; font:14px -apple-system,sans-serif; background:var(--surface);
                    color:var(--ink); }
-.recall .done { color:var(--ok); font-size:13px; }
+.recall .done { color:var(--ok); font-size:14px; margin-top:8px; }
+.recall .choices { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.recall button { font:15px -apple-system,sans-serif; padding:8px 16px; border-radius:8px; cursor:pointer;
+                 border:1px solid var(--line-strong); background:var(--surface); color:var(--ink); }
+.recall button:hover { background:var(--sunken); }
+.recall button.quiet { border-color:transparent; color:var(--ink-muted); font-size:13px; padding:8px; }
+.recall.waiting { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
 .nudge { position:fixed; left:50%; transform:translateX(-50%); bottom:26px; z-index:40;
          background:var(--nudge-bg); color:var(--nudge-ink); padding:10px 16px; border-radius:20px;
          font:14px -apple-system,sans-serif; box-shadow:0 4px 16px rgba(0,0,0,.25); }
@@ -603,6 +622,7 @@ body.notes-open #text, body.text-open #text { margin-right:336px; }
      border:1px solid var(--line-strong); border-radius:8px; background:var(--surface);
      color:var(--ink); cursor:pointer; }
 #textpanel .row button:hover { background:var(--sunken); }
+#textpanel .row button.on { background:var(--accent); color:var(--on-accent); }
 #textpanel .meta { margin-top:14px; font-size:12px; color:var(--ink-muted); line-height:1.45; }
 
 /* ===== MODE TREATMENTS (typography itself lives in the custom properties) ===== */
@@ -628,12 +648,17 @@ function pref(key, fallback){
   if (v !== null && v !== "") return v;
   return (PREFS && PREFS[key] !== null && PREFS[key] !== undefined) ? PREFS[key] : fallback;
 }
+// Yes/no settings. Always read through this, never localStorage directly: the
+// browser forgets localStorage every session, so a direct read silently undoes
+// a choice the reader already made and saved.
+function prefOn(key){ const v = pref(key, 0); return v === 1 || v === "1" || v === true; }
 function publishPrefs(){
   window.__prefs = JSON.stringify({
     wpm: tts.wpm,
     voice: localStorage.getItem("voice") || (PREFS && PREFS.voice) || null,
     profile: window.__profile,
-    autofocus_off: pref("autofocus_off", 0) ? 1 : 0,
+    autofocus_off: prefOn("autofocus_off") ? 1 : 0,
+    prompts_off: prefOn("prompts_off") ? 1 : 0,
     hint_seen: pref("hint_seen", 0) ? 1 : 0,
     theme: window.__theme || "auto",
     typo: TYPO,
@@ -668,7 +693,22 @@ function applyTypo(){
     if (mine[k] !== undefined && mine[k] !== null) document.body.style.setProperty(prop, mine[k] + unit);
     else document.body.style.removeProperty(prop);
   }
+  // Short lines sit ON TOP of her own line length, so switching them off gives
+  // her number back instead of a default.
+  if (mine.short) document.body.style.setProperty("--measure", SHORT_MEASURE[window.__profile] || "22ch");
   syncTypoPanel();
+}
+// Three or four words a line. Schneps et al. 2013: 27% faster than ~12 words a line
+// for 27 high-school students who struggle to read -- but in their second study
+// (103 students) stronger decoders did better with LONG lines. So: a switch to
+// try, never a default.
+const SHORT_MEASURE = {comfort:"25ch", focus:"20ch", skim:"21ch"};
+function toggleShort(){
+  const m = TYPO[window.__profile] = TYPO[window.__profile] || {};
+  if (m.short) delete m.short; else m.short = 1;
+  localStorage.setItem("typo", JSON.stringify(TYPO));
+  applyTypo(); publishPrefs(); bumpLayout();
+  nudge(m.short ? "Short lines on" : "Short lines off");
 }
 function currentTypo(){
   const cs = getComputedStyle(document.body);
@@ -681,6 +721,10 @@ function currentTypo(){
 }
 function syncTypoPanel(){
   const t = currentTypo();
+  const sb = document.getElementById("shortlines"), short = !!(TYPO[window.__profile] || {}).short;
+  if (sb){ sb.classList.toggle("on", short); sb.textContent = short ? "short lines: on" : "try short lines"; }
+  const ml = document.getElementById("s-measure"); if (ml) ml.disabled = short;
+  const ci = document.getElementById("checkins"); if (ci) ci.checked = !prefOn("prompts_off");
   for (const k of Object.keys(TYPO_KEYS)){
     const s = document.getElementById("s-" + k), v = document.getElementById("v-" + k);
     if (!s) continue;
@@ -748,6 +792,8 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("textbtn").onclick = () => showText();
   document.getElementById("textclose").onclick = () => showText(false);
   document.getElementById("typo-reset").onclick = resetTypo;
+  document.getElementById("shortlines").onclick = toggleShort;
+  document.getElementById("checkins").onchange = (e) => setPromptsOff(!e.target.checked);
   for (const k of Object.keys(TYPO_KEYS)){
     const sl = document.getElementById("s-" + k);
     if (sl) sl.oninput = () => setTypo(k, sl.value);
@@ -862,43 +908,48 @@ window.setPresence = function(state){
     }
   }
 };
-// Offered when attention drops and the voice is off. Accepting or declining is
-// recorded, so the next analysis can ask whether the offer actually helped.
-function offerVoice(){
-  if (document.getElementById("voffer") || tts.on) return;
-  if (localStorage.getItem("voice_offers_off") === "1") return;
-  const el = document.createElement("div");
-  el.id = "voffer"; el.className = "nudge";
-  el.innerHTML = "Shall I read along from here? " +
-    "<button id='vyes'>yes</button> <button id='vno'>not now</button> " +
-    "<button id='vnever'>stop asking</button>";
-  document.body.appendChild(el);
-  const close = (answer) => {
-    window.__offer = JSON.stringify({at: Date.now(), answer: answer});
-    el.remove();
-  };
-  document.getElementById("vyes").onclick = () => { close("accepted"); resumeTTS(); };
-  document.getElementById("vno").onclick = () => close("declined");
-  document.getElementById("vnever").onclick = () => {
-    localStorage.setItem("voice_offers_off", "1"); publishPrefs(); close("disabled");
-  };
-  setTimeout(() => { if (document.getElementById("voffer")) close("ignored"); }, 20000);
+// ---- when attention drifts: ask, never take over ----
+// Focus mode is never switched on from here any more. Dimming the page
+// uninvited is the thing the reader asked to have removed, and it came back once
+// because this code read localStorage (forgotten every session) instead of the
+// saved preference.
+//   voice off -> offer the read-along
+//   voice on  -> ask for the gist, and offer to go back. Explaining the passage
+//                at the moment attention drifts, then re-reading, improved
+//                comprehension a WEEK later (Mills et al. 2020, d = .35 and .31).
+// The voice keeps going while the question is up: a webcam gets this wrong often
+// enough that a false alarm must cost nothing.
+const PROMPT_GAP_MS = 240000;            // at most one question every 4 minutes
+let lastPrompt = -1e12;
+function report(kind, answer){ window.__offer = JSON.stringify({at: Date.now(), kind: kind, answer: answer}); }
+function setPromptsOff(off){
+  localStorage.setItem("prompts_off", off ? "1" : "0"); publishPrefs(); syncTypoPanel();
 }
-
+function ask(kind, question, choices){
+  if (document.getElementById("ask") || Date.now() - lastPrompt < PROMPT_GAP_MS) return;
+  lastPrompt = Date.now();
+  const el = document.createElement("div");
+  el.id = "ask"; el.className = "ask nudge-like"; el.textContent = question + " ";
+  const close = (answer) => { report(kind, answer); clearTimeout(timer); el.remove(); };
+  for (const [label, answer, act] of choices.concat([["stop asking", "disabled",
+        () => { setPromptsOff(true); nudge("I won't ask again. Turn it back on under Aa."); }]])){
+    const b = document.createElement("button");
+    b.textContent = label; b.dataset.answer = answer;
+    b.onclick = () => { close(answer); if (act) act(); };
+    el.appendChild(b);
+  }
+  const timer = setTimeout(() => close("ignored"), 20000);
+  document.body.appendChild(el);
+}
 window.setAttention = function(level){
   window.__attention = level;
-  // THE BUG THIS FIXES: this used to switch focus mode on for every dip in
-  // attention without checking whether the reader had already turned it off,
-  // so pressing F appeared to do nothing -- the page grabbed control back a few
-  // seconds later, with the text greyed out and no way out.
-  if (localStorage.getItem("autofocus_off") === "1") return;
-  if (level === "low"){
-    if (!tts.on) offerVoice();                 // the thing that measurably helps
-    else if (!document.body.classList.contains("focusing")){
-      setFocusing(true);
-      nudge("Focus mode on — press F or Esc to leave it");
-    }
-  }
+  if (level !== "low" || prefOn("prompts_off")) return;
+  if (document.querySelector(".recall.waiting")) return;      // already asking
+  if (!tts.on) ask("voice", "Shall I read along from here?",
+                   [["yes", "accepted", resumeTTS], ["not now", "declined"]]);
+  else ask("drift", "Can you say what this part is about?",
+           [["yes, carry on", "with it"],
+            ["take me back a bit", "went back", () => startFrom(Math.max(0, tts.par - 1))]]);
 };
 let nudgeTimer = null;
 function nudge(msg){
@@ -908,32 +959,98 @@ function nudge(msg){
   clearTimeout(nudgeTimer);
   nudgeTimer = setTimeout(() => el.remove(), 3200);
 }
-function setupRecall(){
-  // one prompt per section boundary, about every 700 words of prose
-  const pars = [...document.querySelectorAll("#text p")];
-  let acc = 0, n = 0;
-  for (const p of pars){
-    acc += p.querySelectorAll("span[data-w]").length;
-    if (acc >= 700){
-      acc = 0; n += 1;
-      const card = document.createElement("div");
-      card.className = "recall";
-      card.innerHTML = "<b>Quick check &mdash; in one sentence, what was that section about?</b>";
-      const ta = document.createElement("textarea");
-      ta.placeholder = "type it from memory, do not scroll back...";
-      const done = document.createElement("div");
-      ta.onchange = () => {
-        if (!ta.value.trim()) return;
-        recalls.push({at: n, text: ta.value.trim()});
-        window.__recall = JSON.stringify(recalls);
-        done.className = "done"; done.textContent = "saved with your notes \u2713";
-      };
-      card.appendChild(ta); card.appendChild(done);
-      p.after(card);
-    }
-  }
-}
+// Say it back: one card per ~700 words. Spoken, not typed. Learners with dyslexia
+// did worse than their peers when they had to TYPE answers from memory -- mostly
+// from slower processing, not weaker memory -- and just as well when they SPOKE
+// them (Wilschut et al. 2024, N = 118). Nothing is recorded and no microphone is
+// used: the reader says it and rates it.
+// The rating is a self-rating, so it is a signal about memory, not a test score.
 const recalls = [];
+function setupRecall(){
+  let acc = 0, n = 0, start = 0;
+  paragraphs().forEach((p, i) => {
+    acc += p.querySelectorAll("span[data-w]").length;
+    if (acc < 700) return;
+    n += 1;
+    p.after(recallCard(n, start));
+    acc = 0; start = i + 1;
+  });
+}
+function recallCard(n, start){
+  const card = document.createElement("div");
+  card.className = "recall"; card.dataset.n = n;
+  const opening = [...paragraphs()[start].querySelectorAll("span[data-w]")].slice(0, 9)
+                  .map(e => e.innerText.trim()).join(" ");
+  const save = (item) => {
+    recalls.push(Object.assign({at: n, opening: opening}, item));
+    window.__recall = JSON.stringify(recalls);
+    card.dataset.answered = "1";
+  };
+  const btn = (label, act, cls) => {
+    const b = document.createElement("button");
+    b.textContent = label; b.className = cls || ""; b.onclick = act; return b;
+  };
+  const show = (nodes) => { card.replaceChildren(...nodes); bumpLayout(); };   // height changed
+  const row = (...bs) => { const r = document.createElement("div"); r.className = "choices"; r.append(...bs); return r; };
+  const say = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; e.className = cls || ""; return e; };
+  const done = (text) => { show([say("div", text, "done")]); releaseVoice(card, 1200); };
+  const again = () => {
+    show(front()); delete card.dataset.answered;             // and ask again afterwards
+    if (tts.on) startFrom(start);
+    else paragraphs()[start].scrollIntoView({block:"center", behavior:"smooth"});
+  };
+  const rate = (rating) => {
+    save({how: "said", rating: rating});
+    if (rating === "got it"){ done("\u2713 Good. Carrying on."); return; }
+    holdTimer(card, 30000);
+    show([say("b", "That happens. Want to go over that part again?"),
+          row(btn("read it again", again), btn("carry on", () => done("Carrying on.")))]);
+  };
+  const type = () => {
+    clearTimeout(tts.timer);                                 // no rush while typing
+    const ta = document.createElement("textarea");
+    ta.placeholder = "from memory, in your own words";
+    show([say("b", "What was that part about?"), ta,
+          row(btn("save", () => { if (!ta.value.trim()) return;
+                                  save({how: "typed", text: ta.value.trim()}); done("\u2713 Saved with your notes."); }))]);
+    ta.focus();
+  };
+  const front = () => [
+    say("b", "Say it back"),
+    say("div", "Out loud, in one sentence: what was that part about? Nothing is recorded."),
+    row(btn("got it", () => rate("got it")), btn("partly", () => rate("partly")), btn("lost it", () => rate("lost it")),
+        btn("type it instead", type, "quiet"),
+        btn("skip", () => { report("recall", "skipped"); card.dataset.answered = "1"; done("Skipped."); }, "quiet"))];
+  card.append(...front());
+  return card;
+}
+// The voice used to read straight past these cards and scroll them away, so
+// anyone using the read-along never got to answer one. Now it waits -- and after
+// 30 s carries on by itself, so it can never get stuck.
+let heldAt = null;                       // {card, next} while the voice is waiting
+function holdForRecall(card, next){
+  heldAt = {card: card, next: next};
+  card.classList.add("waiting"); clearHi();
+  card.scrollIntoView({block:"center", behavior:"smooth"});
+  holdTimer(card, 30000);
+}
+function holdTimer(card, ms){
+  if (!heldAt || heldAt.card !== card) return;
+  clearTimeout(tts.timer);
+  tts.timer = setTimeout(() => {
+    if (tts.paused){ holdTimer(card, 5000); return; }        // looked away: keep waiting
+    if (!card.dataset.answered) report("recall", "no answer");
+    releaseVoice(card, 0);
+  }, ms);
+}
+function releaseVoice(card, delay){
+  if (!heldAt || heldAt.card !== card) return;               // voice was not waiting here
+  const next = heldAt.next;
+  clearTimeout(tts.timer);
+  // the short delay also lets the recorder pick the answer up before a chapter change
+  tts.timer = setTimeout(() => { dropHold(); if (tts.on) speakPar(next, 0); }, delay);
+}
+function dropHold(){ if (heldAt) heldAt.card.classList.remove("waiting"); heldAt = null; }
 document.addEventListener("scroll", () => { updateProgress(); markHere(); }, {passive: true});
 document.addEventListener("mousemove", markHere, {passive: true});
 setInterval(markHere, 1200);   // and while the voice reads and nothing else moves
@@ -1157,6 +1274,7 @@ const tts = { on:false, par:0, word:0, gen:0, paused:false,
 function haltEngine(){
   tts.gen += 1;
   clearTimeout(tts.timer);
+  dropHold();
   speechSynthesis.cancel();
   if (!tts.paused) speechSynthesis.resume();
 }
@@ -1330,7 +1448,11 @@ function speakPar(i, startWord){
   u.onend = () => {
     if (myGen !== tts.gen || !tts.on) return;      // cancelled: do NOT queue more
     tts.timer = setTimeout(() => {
-      if (myGen === tts.gen && tts.on && !tts.paused) speakPar(i + 1, 0);
+      if (myGen !== tts.gen || !tts.on || tts.paused) return;
+      const card = pars[i].nextElementSibling;
+      if (card && card.classList.contains("recall") && !card.dataset.answered && !prefOn("prompts_off"))
+        holdForRecall(card, i + 1);
+      else speakPar(i + 1, 0);
     }, gap);
   };
   speechSynthesis.speak(u);
@@ -1549,7 +1671,9 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
                  "<input type='range' id='s-wsp' min='0' max='0.4' step='0.02'>"
                  "<label>Letter spacing <b id='v-lsp'></b></label>"
                  "<input type='range' id='s-lsp' min='0' max='0.12' step='0.01'>"
-                 "<div class='row'><button id='typo-reset'>reset this mode</button></div>"
+                 "<div class='row'><button id='shortlines'>try short lines</button>"
+                 "<button id='typo-reset'>reset this mode</button></div>"
+                 "<label><input type='checkbox' id='checkins'> Check in with me while I read</label>"
                  "<label>Voice</label><select id='voice' title='voice'></select> "
                  "<button id='vtest' class='ctl' title='hear this voice'>&#9835; test</button>"
                  "<p class='meta'>These settings are yours: they are saved per reading mode, "

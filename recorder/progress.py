@@ -8,6 +8,7 @@ lean and frown do not).
 
     python3 recorder/progress.py            # writes + opens recorder/progress.html
 """
+import html as _html
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from recorder import _env  # noqa: E402,F401  -- re-launches in the mlclass env if needed
@@ -126,20 +127,27 @@ def build(user_id=1):
         WHERE s.user_id = ? AND e.kind = 'attention' AND e.value LIKE 'low%'""",
         (user_id,)).fetchone()[0]
     rec = conn.execute("""
-        SELECT c.answer, c.session_id FROM checks c JOIN sessions s USING(session_id)
+        SELECT c.answer, c.session_id, c.prompt FROM checks c JOIN sessions s USING(session_id)
         WHERE s.user_id = ? AND c.kind = 'recall' ORDER BY c.check_id DESC LIMIT 8""",
         (user_id,)).fetchall()
-    focus_html = (f"<p>Focus mode was triggered by your own gaze <b>{att}</b> time(s) "
-                  f"across your sessions.</p>")
+    focus_html = f"<p>Your attention dipped <b>{att}</b> time(s) across your sessions.</p>"
+    asked = conn.execute("""
+        SELECT substr(e.kind, 5), e.value, COUNT(*) FROM events e JOIN sessions s USING(session_id)
+        WHERE s.user_id = ? AND e.kind IN ('ask_voice', 'ask_drift') GROUP BY 1, 2 ORDER BY 1, 3 DESC""",
+        (user_id,)).fetchall()
+    if asked:
+        name = {"voice": "offered to read along", "drift": "asked what the part was about"}
+        focus_html += "<p>When it did, the page " + "; ".join(
+            f"{name[k]} &rarr; <b>{a}</b> &times;{n}" for k, a, n in asked) + ".</p>"
     if rec:
-        focus_html += "<p>What you wrote from memory at section breaks:</p>" + "".join(
-            f"<div class='note'><b>{a}</b><em>session {sid}</em></div>" for a, sid in rec)
+        focus_html += "<p>What you said back at section breaks (your own rating):</p>" + "".join(
+            f"<div class='note'><b>{_html.escape(a or '')}</b><em>{_html.escape(p or '')} &middot; session {sid}</em></div>"
+            for a, sid, p in rec)
     else:
-        focus_html += ("<p class='caveat'>No recall answers yet. The one-sentence prompt "
-                       "at each section break is the strongest known way to hold attention "
-                       "in long technical reading &mdash; retrieving beats re-reading &mdash; "
-                       "and your answers double as comprehension ground truth, which the "
-                       "eye data alone can never give you.</p>")
+        focus_html += ("<p class='caveat'>No say-it-back answers yet. At each section break, "
+                       "say in one sentence what the part was about, out loud, and tap how it "
+                       "went. It is the only signal here about what you <i>remember</i> "
+                       "&mdash; the eye data cannot show that.</p>")
 
     perf = _db.profile_performance(conn, user_id)
     if perf:
@@ -193,7 +201,7 @@ def build(user_id=1):
     for mode in ("comfort", "focus", "skim"):
         t = typo.get(mode) or {}
         if t:
-            parts = [f"{k} {v}" for k, v in t.items()]
+            parts = ["short lines" if k == "short" else f"{k} {v}" for k, v in t.items()]
             rows_t += f"<tr><td><b>{mode}</b></td><td>{', '.join(parts)}</td></tr>"
     n_layout = conn.execute("""SELECT COUNT(*) FROM events e JOIN sessions s USING(session_id)
                                WHERE s.user_id=? AND e.kind='layout'""", (user_id,)).fetchone()[0]

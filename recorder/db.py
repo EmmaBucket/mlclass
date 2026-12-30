@@ -316,7 +316,7 @@ def add_event(conn, session_id, t_ms, kind, value):
 
 
 DEFAULT_PREFS = {"wpm": None, "voice": None, "profile": None,
-                 "autofocus_off": 0, "hint_seen": 0, "mark_density": None,
+                 "autofocus_off": 0, "prompts_off": 0, "hint_seen": 0, "mark_density": None,
                  "theme": "auto", "typo": None}
 
 

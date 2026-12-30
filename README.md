@@ -65,12 +65,15 @@ These are the findings I'm proudest of, because each one was a confident-looking
 
 ## Evidence behind the design choices
 
-- **Read-aloud support** has the strongest evidence of anything in the app (Wood et al., 2018, *g* ≈ 0.3–0.4). The eye-tracking is the weakest link. The design leans on the former.
-- **Increased letter and word spacing** (Zorzi et al., 2012, PNAS) is the one typographic intervention with replicated gains. It's on by default in Comfort.
-- **Dyslexia fonts** (OpenDyslexic, Dyslexie) show no benefit in three independent studies (Rello & Baeza-Yates 2013; Wery & Diliberto 2017; Kuster et al. 2018) — so they are not the default. The stack tries Atkinson Hyperlegible, falls back to Verdana.
-- **"Bionic" bolding of word beginnings** has no measured speed benefit and slightly worse comprehension; an early Skim mode did exactly this and was replaced with topic-sentence emphasis.
+- **Read-aloud support** has the strongest evidence of anything in the app. For students with reading disabilities the average effect on comprehension is *d* = 0.35, 95% CI 0.14–0.56 ([Wood et al., 2018](https://pubmed.ncbi.nlm.nih.gov/28112580/)). For readers in general the gain appears only when the voice sets the pace (*g* = 0.41) and not when reading is self-paced (*g* = 0.06) ([Clinton-Lisell, 2023](https://files.eric.ed.gov/fulltext/EJ1403866.pdf)). Highlighting the spoken word added nothing measurable over the voice alone in 8–12-year-olds ([Keelor et al., 2023](https://pubmed.ncbi.nlm.nih.gov/37119436/)); it is kept because it holds your place.
+- **Letter and word spacing** has mixed evidence. It helped in [Zorzi et al., 2012](https://pubmed.ncbi.nlm.nih.gov/22665803/) and, in 24 university students with dyslexia, improved accuracy ([Sjoblom et al., 2016](https://eric.ed.gov/?id=EJ1120026)), but wider letters *without* wider word gaps slowed children down ([Galliussi et al., 2020](https://pubmed.ncbi.nlm.nih.gov/32172467/)). So Comfort widens the word gaps by default, and the letter-spacing slider now widens them along with the letters.
+- **Short lines** (2–3 words) made struggling high-school readers 27% faster in one study ([Schneps et al., 2013a](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0071161)); in a second, only some benefited and stronger decoders did better with long lines ([2013b](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0075634)). It is a switch to try, not a default.
+- **Dyslexia fonts** (OpenDyslexic, Dyslexie) show no benefit: *g* = −0.04, 95% CI −0.15 to 0.07, across 15 studies of children ([Azzarello et al., 2026](https://strathprints.strath.ac.uk/97732/)) — so they are not offered. The stack tries Atkinson Hyperlegible, falls back to Verdana.
+- **"Bionic" bolding of word beginnings** has no measured speed benefit ([Snell, 2024](https://pubmed.ncbi.nlm.nih.gov/38723450/)); an early Skim mode did exactly this and was replaced with topic-sentence emphasis.
 - **Coloured overlays** for "scotopic sensitivity" are not supported by the ophthalmology literature; a warm off-white background is offered as a comfort preference, not a treatment.
-- **Retrieval practice** beats re-reading for both attention and retention; the page inserts a one-sentence recall prompt at section breaks, and your answers double as the comprehension ground truth that eye data cannot provide.
+- **Say it back, out loud.** Learners with dyslexia did worse than their peers when they had to *type* an answer from memory, and equally well when they *said* it ([Wilschut et al., 2024](https://escholarship.org/uc/item/57w2x9vr)). At section breaks the voice pauses, you say the gist aloud and tap how it went. No microphone is used.
+- **A question when attention drifts.** Asking readers to explain the passage at that moment, then re-read, improved comprehension a week later (*d* = 0.35 and 0.31) but not immediately ([Mills et al., 2020](https://par.nsf.gov/servlets/purl/10284391)). That study used a research-grade eye tracker, so here a drift only ever *asks* — it never changes the page.
+- **Webcam attention detection is weak, so treat it as a hint.** In one study webcam gaze detected off-task thought better than chance, but modestly ([Hutt et al.](https://learninganalytics.upenn.edu/ryanbaker/BRMWebcamGaze.pdf)). In 43 neurodivergent students, time spent looking at the text was *not* related to off-task thought ([Wong et al., 2023](https://learninganalytics.upenn.edu/ryanbaker/lak2023-65.pdf)). Both used broad regions of the page, not single words or lines.
 
 ## Setup (macOS)
 
@@ -93,7 +96,7 @@ The camera, MediaPipe face mesh, and macOS display/camera enumeration (via PyObj
 Double-click **`Read.command`**, or:
 
 ```bash
-python recorder/record.py
+python app.py                # one window: read, profile, notes, model
 ```
 
 One setup window: camera, screen, how you feel, calibration reuse, and what to read (a web page in the adaptive layout, the original page, or a local `.txt`/`.md`/`.html`). Tick **just read** to skip the camera entirely.
@@ -111,7 +114,8 @@ This repository contains **code only**. The database, session screenshots, expor
 ## Limitations, honestly
 
 - **n = 1.** The personal model, the attention rule, and every "my data shows" statement in the profile page are one reader's data. The population model is 19 bilingual adults reading one Agatha Christie novel, which is a proxy for reading difficulty rather than a clinical reading-difference dataset.
-- **Comprehension is not yet measured.** Dwell time is a proxy. The recall prompts exist to fix this; until they accumulate, "faster" cannot be distinguished from "skimmed."
+- **Comprehension is not yet measured.** Dwell time is a proxy. The say-it-back ratings are a first step, but they are self-ratings, not test scores; until they accumulate, "faster" cannot be distinguished from "skimmed."
+- **Most of the reading research is on children.** Only a few of the studies above tested adults or university students.
 - **Webcam precision** limits gaze to line-level at best (see lesson 4). Blink rate, presence, lean-in, and frown are calibration-free and comparable across sessions; anything word-level needs calibration under ~60 px.
 - **The reading-mode comparison in the profile is not an experiment.** You choose when to switch modes, so a mode used for hard passages will look slower even if it helps.
 
