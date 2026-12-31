@@ -141,6 +141,7 @@ class Home:
         self.key = secrets.token_urlsafe(16)     # so other web pages cannot press our buttons
         self.run = {"phase": None}
         self.change = threading.Condition()
+        self.saving = threading.Lock()           # two switches at once must not undo each other
         self.watchers, self.last_seen = 0, time.monotonic()
 
     def tell(self, **run):
@@ -240,7 +241,13 @@ class Home:
     def prefs(self, a):
         new = {k: a[k] for k, ok in (("profile", ("comfort", "focus", "skim")), ("theme", ("auto", "light", "dark")))
                if a.get(k) in ok}
-        db.save_prefs(db.connect(DB_PATH), int(a["uid"]), new)
+        new.update({k: int(bool(a[k])) for k in ("questions", "rewards") if k in a})
+        if a.get("goal") in ("short", "half", "all"):
+            new["goal"] = a["goal"]
+        if "treat" in a:
+            new["treat"] = str(a["treat"]).strip()[:60]
+        with self.saving:
+            db.save_prefs(db.connect(DB_PATH), int(a["uid"]), new)
         return {}
 
     def reader(self, a):
@@ -271,6 +278,22 @@ class Home:
         return {"message": f"{pdfs} study sheets are ready. The folder is open."
                            + (f" {failed} could not be made; the terminal says why." if failed else "")}
 
+    # -- find my fit (recorder/fit.py)
+    def fit(self, a):
+        """One round of six passages, or its answers. The reader decides what to do with the result."""
+        from recorder import fit
+        conn, uid = db.connect(DB_PATH), int(a["uid"])
+        if a.get("trials"):
+            fit.save(conn, uid, a["round"], a["trials"])
+            return {"result": fit.result(conn, uid)}
+        if a.get("use") in fit.LAYOUTS:
+            prefs = db.get_prefs(conn, uid)
+            typo = dict(prefs.get("typo") or {})
+            typo["comfort"] = {k: v for k, v in fit.LAYOUTS[a["use"]].items() if k != "name"}
+            db.save_prefs(conn, uid, {"typo": typo, "profile": "comfort"})
+            return {}
+        return {**fit.plan(conn, uid), "result": fit.result(conn, uid)}
+
     def refit(self, a):
         from recorder import personalize
         m = personalize.fit(int(a["uid"]), DB_PATH, verbose=False)
@@ -278,12 +301,12 @@ class Home:
                 if m else "There isn’t enough well-tracked reading yet, so the general model stays in use."}
 
     # -- pages
-    def page(self):
+    def page(self, name="home.html"):
         conn = db.connect(DB_PATH)
         s = {**state(conn), "run": self.run}
         theme = s["prefs"].get("theme")
         safe = lambda v: json.dumps(v).replace("<", "\\u003c")  # noqa: E731  -- data inside <script>
-        with open(os.path.join(REC, "home.html"), encoding="utf-8") as fh:
+        with open(os.path.join(REC, name), encoding="utf-8") as fh:
             t = fh.read()
         for k, v in {"__THEME__": f' data-theme="{html.escape(theme)}"' if theme in ("light", "dark") else "",
                      "__TOKENS__": TOKENS, "__FILE__": ICONS["file"], "__KEY__": safe(self.key),
@@ -320,6 +343,8 @@ def handler(home):
             try:
                 if u.path == "/":
                     return self.reply(home.page(), "text/html")
+                if u.path == "/fit":
+                    return self.reply(home.page("fit.html"), "text/html")
                 if u.path == "/state":
                     return self.reply({**state(db.connect(DB_PATH)), "run": home.run})
                 if u.path == "/cameras":        # a fresh process sees cameras plugged in since we started
@@ -351,7 +376,7 @@ def handler(home):
                     return self.reply(home.upload(unquote(parse_qs(u.query).get("name", ["text.txt"])[0]), body))
                 action = {"/start": home.start, "/prefs": home.prefs, "/reader": home.reader,
                           "/profile": home.profile, "/sheets": home.sheets, "/refit": home.refit,
-                          "/rate": home.rate}.get(u.path)
+                          "/rate": home.rate, "/fit": home.fit}.get(u.path)
                 if not action:
                     return self.reply({"error": "Not found"}, code=404)
                 self.reply(action(json.loads(body or "{}")))

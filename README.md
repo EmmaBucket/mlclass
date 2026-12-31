@@ -65,6 +65,8 @@ These are the findings I'm proudest of, because each one was a confident-looking
 
 ## Evidence behind the design choices
 
+The full list, with how strong each finding is and what the app does with it, is in [docs/EVIDENCE.md](docs/EVIDENCE.md). The findings that shaped the app most:
+
 - **Read-aloud support** has the strongest evidence of anything in the app. For students with reading disabilities the average effect on comprehension is *d* = 0.35, 95% CI 0.14–0.56 ([Wood et al., 2018](https://pubmed.ncbi.nlm.nih.gov/28112580/)). For readers in general the gain appears only when the voice sets the pace (*g* = 0.41) and not when reading is self-paced (*g* = 0.06) ([Clinton-Lisell, 2023](https://files.eric.ed.gov/fulltext/EJ1403866.pdf)). Highlighting the spoken word added nothing measurable over the voice alone in 8–12-year-olds ([Keelor et al., 2023](https://pubmed.ncbi.nlm.nih.gov/37119436/)); it is kept because it holds your place.
 - **Letter and word spacing** has mixed evidence. It helped in [Zorzi et al., 2012](https://pubmed.ncbi.nlm.nih.gov/22665803/) and, in 24 university students with dyslexia, improved accuracy ([Sjoblom et al., 2016](https://eric.ed.gov/?id=EJ1120026)), but wider letters *without* wider word gaps slowed children down ([Galliussi et al., 2020](https://pubmed.ncbi.nlm.nih.gov/32172467/)). So Comfort widens the word gaps by default, and the letter-spacing slider now widens them along with the letters.
 - **Short lines** (2–3 words) made struggling high-school readers 27% faster in one study ([Schneps et al., 2013a](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0071161)); in a second, only some benefited and stronger decoders did better with long lines ([2013b](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0075634)). It is a switch to try, not a default.
@@ -135,6 +137,19 @@ What the page does with it:
 
 Comfort used to make the words the model expected to be hard bold and tinted. It made the rest look skippable, so that is gone. [Yeari et al. (2017)](https://doi.org/10.1111/1467-9817.12072) found that highlighting some information cuts re-reading of the rest, and bolding parts of words did not speed up reading in [Snell (2024)](https://doi.org/10.1016/j.actpsy.2024.104304) or change eye movements in [Beelders (2025)](https://doi.org/10.3390/jemr18050049). The model now decides how soon a long paragraph gets a breathing space. That last part is a design choice; no study was found that tests it.
 
+### Questions and rewards are your choice
+
+Both are off until you switch them on, on the home page or under **Aa**. With both off, nothing is added to the text.
+
+- **Ask me how it's going**: after each part of about 300 words, one line at the bottom of the window asks "Easy, okay or hard?". The voice keeps going and the line leaves by itself. Now and then a "say it back" card asks for the gist.
+- **Reward my progress**: a dot fills in for each part you really read, and a treat you picked waits at the goal you set. Rushing past text doesn't count. Nothing is ever taken away, there are no streaks, and the camera has no say in it. The parts start short and grow a little with every goal you reach.
+
+### Comfort learns what suits you
+
+- **Find my fit** (three minutes, no camera): six short texts in three spacings, timed, with one question each. It says "too close to call" when it is. In simulation one round picks the true best about half the time (guessing gets a third), so a second round on another day is worth it.
+- **More space**: when you call a part hard, the app offers more space or a slower voice. Your choice is remembered, can be undone, and always loses to your own settings under **Aa**.
+- **Your face as a clue**: the camera's numbers for each part (frown, blinks, leaning in) are saved next to your answer. They change nothing until a model trained on *your* answers beats the text and your taps on readings it has never seen. **My reading** shows how far along that is.
+
 ### Testing with other people
 
 1. Click the name at the top right and choose **Add a reader…**. A nickname or initials is enough. The box lists what the camera saves, so each person can be told before they agree.
@@ -155,6 +170,7 @@ This repository contains **code only**. The database, session screenshots, expor
 - **n = 1.** The personal model, the attention rule, and every "my data shows" statement in the profile page are one reader's data. The population model is 19 bilingual adults reading one Agatha Christie novel, which is a proxy for reading difficulty rather than a clinical reading-difference dataset.
 - **Comprehension is not yet measured.** Dwell time is a proxy. The say-it-back ratings are a first step, but they are self-ratings, not test scores; until they accumulate, "faster" cannot be distinguished from "skimmed."
 - **Most of the reading research is on children.** Only a few of the studies above tested adults or university students.
+- **Struggle detection is not trained yet.** It needs about 40 usable answers (roughly ten readings) before it can even be tested, and the facial research suggests a modest result.
 - **Webcam precision** limits gaze to line-level at best (see lesson 4). Blink rate, presence, lean-in, and frown are calibration-free and comparable across sessions; anything word-level needs calibration under ~60 px.
 - **The reading-mode comparison in the profile is not an experiment.** You choose when to switch modes, so a mode used for hard passages will look slower even if it helps.
 
@@ -174,6 +190,8 @@ recorder/
   db.py            SQLite schema (users, sessions, samples, words, events, notes, checks, settings)
   personalize.py   per-reader difficulty model with shrinkage toward the GECO prior
   follow.py        are the eyes with the voice? needs no dots
+  struggle.py      which parts were hard work, and whether the face may help to tell
+  fit.py, fit.html Find my fit: a short test of three spacings
   words.py         the word memory: meanings, what needed help, when to let a word go
   progress.py      your reading profile (HTML)
   notes_pdf.py     printable study sheets (Chrome print-to-PDF)

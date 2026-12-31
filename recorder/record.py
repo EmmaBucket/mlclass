@@ -32,7 +32,7 @@ import pyautogui
 
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from recorder import db, features, calibrate, follow, screens, words
+from recorder import db, features, calibrate, follow, screens, struggle, words
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reading.db")
 
@@ -1133,7 +1133,7 @@ class WordIndex:
 
 
 # ---------------------------------------------------------------------- main
-RECORDER_VERSION = "v30: follows the eyes by the voice, treats every word the same"
+RECORDER_VERSION = "v31: questions and rewards by choice, learns which parts are hard work"
 
 
 def main():
@@ -1158,6 +1158,7 @@ def main():
     resolve_text.profile = resolve_text.prefs.get("profile") or favourite_profile(conn, uid)
     resolve_text.density = (resolve_text.prefs.get("mark_density")
                             or marking_density(conn, uid))
+    resolve_text.prefs["stretch"] = struggle.stretch_words(conn, uid)      # words in one part
     resolve_text.memory = words.for_page(conn, uid)       # words and parts that were hard before
     if resolve_text.memory["active"] or resolve_text.memory["lost"]:
         print(f"remembered: {len(resolve_text.memory['active'])} words you are working on, "
@@ -1166,7 +1167,7 @@ def main():
         # The test passage looks the same for everyone, with no word marked: data
         # collected on a page the model had already marked would teach it its own guesses.
         resolve_text.prefs = {**db.DEFAULT_PREFS, "profile": "focus", "theme": "light",
-                              "prompts_off": 1, "hint_seen": 1}
+                              "hint_seen": 1}
         resolve_text.profile, resolve_text.model = "focus", None
     p = resolve_text.prefs
     print(f"your settings: mode {resolve_text.profile}, "
@@ -1304,7 +1305,7 @@ def main():
     marks_state = None             # marked passages + notes, mirrored to the db
     recall_state = None            # say-it-back answers, as the page reports them
     recall_saved = 0               # how many of them are already in the database
-    help_saved = read_saved = 0    # the same, for word cards and for paragraphs read
+    help_saved = read_saved = parts_saved = 0    # the same: word cards, paragraphs read, parts finished
     typo_state = None              # her text settings, logged when they change
     prefs_state = None             # voice / speed / mode, saved as she changes them
     layout_seen = 0                # page reflow counter: a change means re-map the words
@@ -1328,6 +1329,8 @@ def main():
     tap_started = []
     eyes = follow.Follow()           # are the eyes with the voice? needs no dots
     part_now, part_from = None, 0    # paragraph the voice is on, and where its words start
+    strain, faces = struggle.Window(), []        # face numbers per part of ~300 words (struggle.py)
+    heavy = struggle.load(conn, uid)             # None until the face has earned its place
 
     def judge_part():
         """Tell the page, and remember, whether the eyes were with the paragraph just read."""
@@ -1348,11 +1351,11 @@ def main():
         nonlocal prefs_state, recall_state, page_href, word_offset, word_map, word_index
         nonlocal scroll_y, profile, tts_state, attention, att_cand, att_cand_since
         nonlocal last_flip, marks_state, layout_seen, offer_state, spoken_state
-        nonlocal recall_saved, typo_state, help_saved, read_saved, part_now, part_from
+        nonlocal recall_saved, typo_state, help_saved, read_saved, part_now, part_from, parts_saved
         t_last[0] = t_ms
         try:
             (sy, prof, tts, marks, href, recall,
-             prefs_json, layout_n, offer, spoken, helped, read, tapping) = browser.execute_script(
+             prefs_json, layout_n, offer, spoken, helped, read, tapping, done) = browser.execute_script(
                 "return [(window.__mlScrollTop ? window.__mlScrollTop()"
                 " : window.scrollY), window.__profile || null,"
                 " window.__tts || null, window.__marks || null,"
@@ -1360,10 +1363,10 @@ def main():
                 " window.__prefs || null, window.__layout || 0,"
                 " window.__offer || null, window.__spoken || null,"
                 " window.__help || null, (window.__read || []).slice(arguments[0]),"
-                " window.__tapping || 0];", read_saved)
+                " window.__tapping || 0, (window.__parts || []).slice(arguments[1])];", read_saved, parts_saved)
             if href != page_href:               # a new chapter counts from zero again
-                help_saved = read_saved = 0
-                helped, read = None, []         # picked up whole on the next look
+                help_saved = read_saved = parts_saved = 0
+                helped, read, done = None, [], []         # picked up whole on the next look
             for item in json.loads(helped or "[]")[help_saved:]:
                 words.save_help(conn, sid, uid, item)
                 db.add_event(conn, sid, t_ms, "word", f"{item.get('kind')}: {item.get('word')}")
@@ -1371,6 +1374,16 @@ def main():
             for pairs in read:                  # one paragraph at a time, once it was really read
                 words.save_read(conn, sid, pairs)
                 read_saved += 1
+            for item in done:                   # a part finished, an answer about it, or a reward
+                parts_saved += 1
+                what = item.pop("what")
+                item["page"] = href.split("/")[-1]
+                if what == "stretch":
+                    item["face"] = strain.take()
+                    if struggle.looks_hard(heavy, item, faces):
+                        browser.execute_script("window.looksHard && window.looksHard(arguments[0])", item["n"])
+                    faces.append(item["face"])
+                db.add_event(conn, sid, t_ms, what, json.dumps(item))
             if tapping and not tap_started:
                 tap_started.append(t_ms)        # gaze from here on is hunting, not reading
                 db.add_event(conn, sid, t_ms, "tapping", "")
@@ -1545,6 +1558,7 @@ def main():
                     on_text.clear()          # the last 10 s were spent writing, not reading
                     back_at = t_ms           # and give them a moment to find their place
                 away_since = None
+                strain.add({**f, "t": t_ms})
                 gaze_x = gaze_y = wi = None
                 if f["norm_x"] is not None:
                     if f["ear"] is not None:
@@ -1659,6 +1673,14 @@ def main():
                   f"({m['n_words']:,} words, {m['sessions']} sessions)")
     except Exception as e:
         print(f"(could not update personal model: {e})")
+
+    try:
+        s = struggle.check(conn, uid)
+        if s["rated"]:
+            print(f"parts you rated: {s['rated']}; "
+                  + ("your face now helps to spot hard parts" if s["ready"] else "your face is recorded, but not used yet"))
+    except Exception as e:
+        print(f"(could not check the struggle model: {e})")
 
     try:
         from recorder import progress

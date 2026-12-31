@@ -591,6 +591,22 @@ body.notes-open #text, body.text-open #text { margin-right:336px; }
    giving hard PASSAGES more air (.step) -- help that lands on every word in them. */
 .step { display:none; }
 body.comfort .step { display:block; height:.7em; }
+/* say-it-back cards exist only for readers who asked for questions */
+:root:not([data-test]) body:not(.asks) #text .recall { display:none; }
+#beads { display:none; position:fixed; left:14px; bottom:14px; z-index:12; max-width:min(300px,30vw); flex-wrap:wrap; gap:6px; align-items:center;
+         padding:8px 11px; border-radius:14px; border:1px solid var(--line); background:var(--surface); }
+body.rewards #beads:not(:empty) { display:flex; }
+#beads i { width:11px; height:11px; border-radius:50%; border:1.5px solid var(--line-strong); transition:background .5s, transform .5s; }
+#beads i.on { background:var(--accent); border-color:var(--accent); }
+#beads i.goal { width:16px; height:16px; }
+#beads i.goal.on { background:var(--speak); border-color:var(--accent); }
+#partbar { max-width:min(680px,calc(100vw - 40px)); }
+#goal { position:fixed; left:50%; bottom:26px; transform:translateX(-50%); z-index:42; width:min(420px,calc(100vw - 40px)); padding:20px 22px;
+        border-radius:16px; border:2px solid var(--accent); background:var(--surface); color:var(--ink); font:17px/1.5 var(--ui); box-shadow:var(--shadow); }
+#goal b { display:block; font-size:21px; } #goal > div:last-child { display:flex; gap:10px; margin-top:14px; }
+#goal button { flex:1; min-height:46px; border-radius:12px; border:1.5px solid var(--accent); background:none; color:var(--ink); font:600 16px var(--ui); cursor:pointer; }
+#goal button:first-child { background:var(--accent); color:var(--on-accent); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } .resume { background:var(--accent-soft); } }
 /* parts passed over, or read while the eyes were elsewhere: a mark in the margin only */
 #text p.missed:not(.here)::before { content:""; position:absolute; left:-18px; top:.35em; bottom:.35em;
                        border-left:3px dotted var(--ink-muted); opacity:.6; }
@@ -626,7 +642,8 @@ function publishPrefs(){
     voice: localStorage.getItem("voice") || (PREFS && PREFS.voice) || null,
     profile: window.__profile,
     autofocus_off: prefOn("autofocus_off") ? 1 : 0,
-    prompts_off: prefOn("prompts_off") ? 1 : 0,
+    questions: prefOn("questions") ? 1 : 0,
+    rewards: prefOn("rewards") ? 1 : 0,
     hint_seen: pref("hint_seen", 0) ? 1 : 0,
     theme: window.__theme || "auto",
     typo: TYPO,
@@ -692,7 +709,7 @@ function syncTypoPanel(){
   const sb = document.getElementById("shortlines"), short = !!(TYPO[window.__profile] || {}).short;
   if (sb){ sb.classList.toggle("on", short); sb.textContent = short ? "short lines: on" : "try short lines"; }
   const ml = document.getElementById("s-measure"); if (ml) ml.disabled = short;
-  const ci = document.getElementById("checkins"); if (ci) ci.checked = !prefOn("prompts_off");
+  for (const k of ["questions", "rewards"]){ const c = document.getElementById("c-" + k); if (c) c.checked = prefOn(k); }
   for (const k of Object.keys(TYPO_KEYS)){
     const s = document.getElementById("s-" + k), v = document.getElementById("v-" + k);
     if (!s) continue;
@@ -762,7 +779,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("textclose").onclick = () => showText(false);
   document.getElementById("typo-reset").onclick = resetTypo;
   document.getElementById("shortlines").onclick = toggleShort;
-  document.getElementById("checkins").onchange = (e) => setPromptsOff(!e.target.checked);
+  for (const k of ["questions", "rewards"]) document.getElementById("c-" + k).onchange = (e) => choose(k, e.target.checked);
   for (const k of Object.keys(TYPO_KEYS)){
     const sl = document.getElementById("s-" + k);
     if (sl) sl.oninput = () => setTypo(k, sl.value);
@@ -792,7 +809,7 @@ document.addEventListener("DOMContentLoaded", () => {
   restoreMarks();
   if (!document.documentElement.dataset.test)
     for (const b of JSON.parse(sessionStorage.getItem("asked") || "[]")) recallWord(b, true);
-  setupRecall();
+  setupRecall(); setupParts();
   updateProgress();
   markHere();
   if (localStorage.getItem("focusing")) setFocusing(true);
@@ -869,6 +886,7 @@ function tapWord(sp){
   const g = GLOSS[w] || {base: w}, make = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text || ""; e.className = cls || ""; return e; };
   const btn = (label, act) => { const b = make("button", label); b.onclick = act; return b; };
   tell("help", w, g.base); sp.classList.add("asked");
+  const tp = sp.closest("p"); tapsIn.set(tp, (tapsIn.get(tp) || 0) + 1);
   recallWord(g.base, true);                                 // marked from here on, and in the next chapter
   const card = wordCard = make("div", "", "wordcard");
   card.dataset.word = w; card.setAttribute("role", "dialog"); card.setAttribute("aria-label", "About " + w);
@@ -904,7 +922,7 @@ document.addEventListener("mousedown", (e) => {
 const spent = new Map();
 setInterval(() => {
   if (document.hidden || window.__presence === "away" || window.__tapping || wordCard) return;
-  shareTime(.5); updateGaps();
+  shareTime(.5); updateGaps(); checkParts();
   const p = tts.on ? paragraphs()[tts.par] : currentPar();
   if (!p || p.tagName !== "P" || p.dataset.read) return;
   const spans = [...p.querySelectorAll("span[data-w]:not(.math):not(.mathdisp):not(.codeword)")];
@@ -972,7 +990,7 @@ function updateGaps(){
 function offerGaps(){                     // the voice is about to turn the page: say so once, never get stuck
   updateGaps();
   const card = document.getElementById("gaps");
-  if (!card || gapsOffered || prefOn("prompts_off")) return false;
+  if (!card || gapsOffered || !prefOn("questions")) return false;
   gapsOffered = true; clearHi(); card.scrollIntoView({block:"center", behavior:"smooth"});
   tts.timer = setTimeout(goNext, 20000);
   return true;
@@ -989,6 +1007,133 @@ function startTapping(){
   b.id = "tapbar"; b.innerHTML = "<span><b>One last thing.</b> Tap any word that slowed you down, or that you weren\u2019t sure of. None is fine too.</span>";
   const done = document.createElement("button"); done.textContent = "Done"; done.onclick = finishReading; b.append(done);
   document.body.append(b); window.scrollTo({top: 0}); bumpLayout();
+}
+
+// ---------------- parts: progress marks and quick questions, only if chosen ----------------
+// A part is a few paragraphs, about 300 words. Two things can hang on it, each its own
+// yes/no choice, both off until the reader turns them on:
+//   rewards   -> a mark for every part really read, and a treat they picked at their goal.
+//                Small, straight away, and about what they DID. Being told how you are doing
+//                raises interest (d = .31-.33); being paid for something you already like lowers
+//                it (d = -.36 to -.40) (Deci et al. 1999). So: no points, no streaks, nothing
+//                is ever taken away, and the camera has no say in it.
+//   questions -> "How was that part?" The answer is what struggle.py learns from.
+// Neither ever stands inside the text.
+const parts = [], tapsIn = new Map(), backIn = new Set();
+window.__parts = [];                       // read by the recorder, in order
+const looks = new Set();                   // parts the trained model expects were hard
+window.looksHard = (n) => looks.add(n);
+function setupParts(){
+  if (document.documentElement.dataset.test) return;
+  const size = +pref("stretch", 300); let cur = null;
+  for (const p of paragraphs()){
+    if (!cur) parts.push(cur = {n: parts.length + 1, ps: [], words: 0});
+    cur.ps.push(p); cur.words += wordsIn(p);
+    if (cur.words >= size) cur = null;
+  }
+  const last = parts[parts.length - 1], prev = parts[parts.length - 2];
+  if (prev && last.words < size * .4){ prev.ps.push(...last.ps); prev.words += last.words; parts.pop(); }
+  const want = pref("goal", "half");
+  const goal = want === "all" ? parts.length : want === "short" ? 2 : Math.ceil(parts.length / 2);
+  if (parts.length) parts[Math.min(goal, parts.length) - 1].goal = 1;
+  applyChoices();
+}
+function applyChoices(){
+  document.body.classList.toggle("asks", prefOn("questions"));
+  document.body.classList.toggle("rewards", prefOn("rewards"));
+  drawBeads(); syncTypoPanel();
+}
+function choose(key, on){ localStorage.setItem(key, on ? "1" : "0"); publishPrefs(); applyChoices(); bumpLayout(); }
+function drawBeads(){
+  const box = document.getElementById("beads"); if (!box) return;
+  box.replaceChildren(...parts.map(p => { const b = document.createElement("i");
+    b.className = (p.done ? "on" : "") + (p.goal ? " goal" : ""); return b; }));
+  box.setAttribute("aria-label", parts.filter(p => p.done).length + " of " + parts.length + " parts read");
+}
+const wordsRead = () => parts.filter(p => p.done).reduce((n, p) => n + p.words, 0);
+function checkParts(){
+  const at = currentPar(), end = !tts.on && window.scrollY + window.innerHeight > document.documentElement.scrollHeight - 160;
+  for (const part of parts){
+    if (part.done) continue;
+    const real = part.ps.filter(p => wordsIn(p) >= 15);
+    if (!real.length || !real.every(enough)) continue;
+    // still in it? The last part has nothing after it, so there time decides.
+    if (part.ps.includes(at) && !(end && real.every(p => (chance.get(p) || 0) >= wordsIn(p) / Math.max(60, tts.wpm) * 60 * .7))) continue;
+    partDone(part);
+  }
+}
+function partDone(part){
+  part.done = 1;
+  const real = part.ps.filter(p => p.dataset.h), t = currentTypo();
+  part.taps = part.ps.reduce((n, p) => n + (tapsIn.get(p) || 0), 0);
+  part.back = part.ps.some(p => backIn.has(p)) ? 1 : 0;
+  window.__parts.push({what: "stretch", n: part.n, words: part.words, taps: part.taps, back: part.back,
+    away: part.ps.filter(p => drifted.has(p)).length, mode: window.__profile, voice: tts.on ? tts.wpm : 0,
+    hard: +(real.reduce((s, p) => s + +p.dataset.h, 0) / (real.length || 1)).toFixed(3),
+    room: {size: t.size, lead: t.lead, wsp: t.wsp, lsp: t.lsp, measure: t.measure}});
+  drawBeads();
+  if (prefOn("rewards")){
+    window.__parts.push({what: "reward", n: part.n, of: parts.length, words: wordsRead(), goal: !!part.goal});
+    if (part.goal) return goalReached(part);
+  }
+  partBar(part);
+}
+// One line at the bottom of the window. It never stops the voice and leaves by itself.
+let barTimer = null;
+function bar(text, buttons, ms, gone){
+  const old = document.getElementById("partbar"); if (old) old.remove();
+  clearTimeout(barTimer);
+  if (!text) return;
+  const el = document.createElement("div"); el.id = "partbar"; el.className = "ask"; el.setAttribute("role", "status");
+  const s = document.createElement("span"); s.textContent = text; el.append(s);
+  for (const [label, act] of buttons || []){
+    const b = document.createElement("button"); b.textContent = label; b.onclick = () => { bar(); act(); }; el.append(b); }
+  document.body.append(el);
+  barTimer = setTimeout(() => { bar(); if (gone) gone(); }, ms);
+}
+function partBar(part){
+  const busy = document.getElementById("ask") || document.querySelector(".recall.waiting") || document.getElementById("goal");
+  const did = prefOn("rewards") ? "Part " + part.n + " read, " + wordsRead().toLocaleString() + " words so far. " : "";
+  if (!prefOn("questions") || busy){ if (did) bar(did.trim(), [], 5000); return; }
+  const felt = (a) => () => { window.__parts.push({what: "felt", n: part.n, felt: a}); if (a === "hard") offerEasier("Want the next part easier?", part); };
+  // The question is always worded the same, whatever the app suspects: a leading
+  // question would teach the model its own guess. Suspicion only acts on silence.
+  bar(did + "How was that part?", [["Easy", felt("easy")], ["Okay", felt("okay")], ["Hard", felt("hard")]], 14000,
+      () => { if (part.taps >= 3 || part.back || looks.has(part.n)) offerEasier("That looked like a heavy part. Want the next one easier?", part); });
+}
+const ROOM = {lead: [.1, 2.2], wsp: [.04, .3], lsp: [.01, .05], measure: [-5, 44]};      // one step, and where to stop
+function offerEasier(text, part){
+  const t = currentTypo(), said = (choice) => window.__parts.push({what: "easier", n: part.n, choice: choice}), opts = [];
+  if (t.lead < ROOM.lead[1] - .01) opts.push(["More space", () => {
+    const mode = window.__profile, before = JSON.stringify(TYPO[mode] || null);
+    said("space"); moreSpace(t);
+    bar("More space from here on, and next time too.", [["Put it back", () => {
+      said("undo"); const b = JSON.parse(before); if (b) TYPO[mode] = b; else delete TYPO[mode]; keepPlace(); }]], 9000); }]);
+  if (tts.on && tts.wpm > 90) opts.push(["Slower voice", () => { said("slower"); bumpWpm(-15); }]);
+  if (opts.length) bar(text, opts.concat([["It\u2019s fine", () => said("no")]]), 14000);
+}
+function moreSpace(t){
+  const m = TYPO[window.__profile] = TYPO[window.__profile] || {};
+  for (const [k, [step, stop]] of Object.entries(ROOM)){
+    if (k === "measure" && m.short) continue;
+    m[k] = +(step > 0 ? Math.max(t[k], Math.min(stop, t[k] + step)) : Math.min(t[k], Math.max(stop, t[k] + step))).toFixed(3);
+  }
+  keepPlace();
+}
+// Changing the spacing moves every line. The line being read must not move.
+function keepPlace(){
+  const at = document.querySelector("#text .speaking") || currentPar(), y = at ? at.getBoundingClientRect().top : 0;
+  localStorage.setItem("typo", JSON.stringify(TYPO)); applyTypo(); publishPrefs();
+  if (at) window.scrollBy({top: at.getBoundingClientRect().top - y, behavior: "instant"});
+  bumpLayout();
+}
+function goalReached(part){
+  const treat = (pref("treat", "") || "").trim(), el = document.createElement("div"), b = document.createElement("b"), d = document.createElement("div"), row = document.createElement("div");
+  bar(); el.id = "goal"; el.setAttribute("role", "status");
+  b.textContent = "You reached your goal"; d.textContent = wordsRead().toLocaleString() + " words read." + (treat ? " Your treat: " + treat + "." : " Time for a break if you want one.");
+  for (const [label, act] of [["Take a break", () => { if (tts.on) stopTTS(); nudge("Enjoy it. Your place is kept."); }], ["Keep reading", () => { if (prefOn("questions")) partBar(part); }]]){
+    const x = document.createElement("button"); x.textContent = label; x.onclick = () => { el.remove(); act(); }; row.append(x); }
+  el.append(b, d, row); document.body.append(el);
 }
 
 // ---------------- attention, progress, recall ----------------
@@ -1081,9 +1226,6 @@ window.setPresence = function(state){
 const PROMPT_GAP_MS = 240000;            // at most one question every 4 minutes
 let lastPrompt = -1e12;
 function report(kind, answer){ window.__offer = JSON.stringify({at: Date.now(), kind: kind, answer: answer}); }
-function setPromptsOff(off){
-  localStorage.setItem("prompts_off", off ? "1" : "0"); publishPrefs(); syncTypoPanel();
-}
 function ask(kind, question, choices){
   if (document.getElementById("ask") || Date.now() - lastPrompt < PROMPT_GAP_MS) return;
   lastPrompt = Date.now();
@@ -1091,7 +1233,7 @@ function ask(kind, question, choices){
   el.id = "ask"; el.className = "ask nudge-like"; el.textContent = question + " ";
   const close = (answer) => { report(kind, answer); clearTimeout(timer); el.remove(); };
   for (const [label, answer, act] of choices.concat([["stop asking", "disabled",
-        () => { setPromptsOff(true); nudge("I won't ask again. Turn it back on under Aa."); }]])){
+        () => { choose("questions", false); nudge("I won't ask again. Turn it back on under Aa."); }]])){
     const b = document.createElement("button");
     b.textContent = label; b.dataset.answer = answer;
     b.onclick = () => { close(answer); if (act) act(); };
@@ -1102,7 +1244,7 @@ function ask(kind, question, choices){
 }
 window.setAttention = function(level){
   window.__attention = level;
-  if (level !== "low" || prefOn("prompts_off")) return;
+  if (level !== "low" || !prefOn("questions")) return;
   if (document.querySelector(".recall.waiting")) return;      // already asking
   if (!tts.on) ask("voice", "Shall I read along from here?",
                    [["yes", "accepted", resumeTTS], ["not now", "declined"]]);
@@ -1524,6 +1666,7 @@ function startFrom(i){
   // chain itself may reach speakPar's end-of-chapter branch, which navigates.
   if (!(i >= 0 && i < paragraphs().length)) { stopTTS(); return; }
   tts.paused = false; window.__ttsPaused = false;   // an explicit start beats "away"
+  if (paragraphs()[i].dataset.read) backIn.add(paragraphs()[i]);       // going over it again
   haltEngine(); tts.on = true; publish(); speakPar(i);
 }
 // macOS ships several voice tiers. The default is the flat robotic one; the
@@ -1626,7 +1769,7 @@ function speakPar(i, startWord){
     tts.timer = setTimeout(() => {
       if (myGen !== tts.gen || !tts.on || tts.paused) return;
       const card = pars[i].nextElementSibling;
-      if (card && card.classList.contains("recall") && !card.dataset.answered && !prefOn("prompts_off"))
+      if (card && card.classList.contains("recall") && !card.dataset.answered && prefOn("questions"))
         holdForRecall(card, i + 1);
       else speakPar(i + 1, 0);
     }, gap);
@@ -1776,7 +1919,7 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
             tag = {1: "h2", 2: "h2", 3: "h3"}[heading]
             par = par[m.end():]
 
-        words_html, lined, heavy = [], set(), set()
+        words_html, lined, heavy, hards = [], set(), set(), []
         first_sentence = True          # skim mode leans on topic sentences
         par = re.sub(r"(?<!\*)\*(?!\*)\s*$", "", par)      # dangling emphasis markers
         # lift \(...\) and \[...\] out before the whitespace split, so an
@@ -1824,7 +1967,7 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
             if style: cls.append(style)             # b / i / codeword from the source
             if first_sentence and not heading: cls.append("lead")
             if not style and not heading:
-                h = hardness(w, model)
+                h = hardness(w, model); hards.append(h)
                 known = gloss.get(_words.clean(w), {}).get("base") in memory["known"]
                 if h >= cut_hard and not known: heavy.add(len(words_html))
             base = gloss.get(_words.clean(w), {}).get("base")
@@ -1849,7 +1992,8 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
                         "It may be worth a second look.</div>")
         if not heading:
             words_html = _steps(words_html, heavy)
-        body.append(f"<{tag}>" + speak + " ".join(words_html) + f"</{tag}>")
+        h = f" data-h='{sum(hards) / len(hards):.3f}'" if hards else ""      # how hard the words are
+        body.append(f"<{tag}{h}>" + speak + " ".join(words_html) + f"</{tag}>")
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, os.path.basename(text_path) + ".adaptive.html")
     nav = ""
@@ -1861,7 +2005,7 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
         theme = (prefs or {}).get("theme") if isinstance(prefs, dict) else None
         root_attr = f" data-theme='{theme}'" if theme in ("light", "dark") else ""
         root_attr += " data-test='1'" if test else ""
-        fh.write(f"<!doctype html><html{root_attr}><head><meta charset='utf-8'>"
+        fh.write(f"<!doctype html><html lang='en'{root_attr}><head><meta charset='utf-8'>"
                  f"<title>{html.escape(os.path.basename(text_path))}</title>"
                  f"<style>{CSS}</style><script>const DEFAULT_WPM={int(wpm)};"
                  f"const DEFAULT_PROFILE={profile!r};"
@@ -1889,9 +2033,9 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
                  "<dt><kbd>N</kbd></dt><dd>Open your notes</dd>"
                  "<dt><kbd>T</kbd></dt><dd>Change text size, spacing or voice</dd>"
                  "<dt><kbd>F</kbd></dt><dd>Spotlight one paragraph. <kbd>Esc</kbd> turns it off</dd>"
-                 "<dt>Comfort</dt><dd>Marks the words readers usually find hard</dd></dl>"
+                 "<dt>Questions and rewards</dt><dd>Both are your choice. Turn them on or off under Aa</dd></dl>"
                  f"<p>{_state_line(model)}</p><button class='ctl' id='helpclose'>Close</button></dialog>"
-                 "<div id='rail'></div><div id='left'></div>"
+                 "<div id='rail'></div><div id='left'></div><div id='beads' role='img'></div>"
                  f"<div id='text'>{''.join(body)}{nav}<div id='end'><button>I\u2019ve finished reading</button></div></div>"
                  "<div id='notes'><button id='noteclose' title='close'>&times;</button>"
                  "<h4>Marked while reading</h4>"
@@ -1918,7 +2062,8 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
                  "<input type='range' id='s-lsp' min='0' max='0.12' step='0.01'>"
                  "<div class='row'><button id='shortlines'>try short lines</button>"
                  "<button id='typo-reset'>reset this mode</button></div>"
-                 "<label><input type='checkbox' id='checkins'> Check in with me while I read</label>"
+                 "<label><input type='checkbox' id='c-questions'> Ask me how each part was</label>"
+                 "<label><input type='checkbox' id='c-rewards'> Show my progress and my treat</label>"
                  "<label>Voice</label><select id='voice' title='voice'></select> "
                  "<button id='vtest' class='ctl' title='hear this voice'>&#9835; test</button>"
                  "<p class='meta'>These settings are yours: they are saved per reading mode, "

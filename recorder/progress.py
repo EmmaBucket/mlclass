@@ -191,6 +191,26 @@ def build(user_id=1):
     got = [g["share"] for g in got if g["share"] is not None]
     follow_html = (f"<p>With the voice on, your eyes were with it <b>{got[0]:.0%}</b> of the time last session"
                    + (f" ({statistics.mean(got):.0%} over the last {len(got)})" if len(got) > 1 else "") + ".</p>") if got else ""
+    from recorder import fit, struggle
+    s, f = struggle.check(conn, user_id), fit.result(conn, user_id)
+    if not s["rated"]:
+        hard_html = ("<p>Nothing yet. Turn on \u201cAsk me how it\u2019s going\u201d on the first page and rate a few parts: "
+                     "your answers are what the app learns from.</p>")
+    else:
+        need = [f"{n} more {what}" for n, what in ((struggle.MIN_ANSWERS - s["answers"], "answers"), (struggle.MIN_HARD - s["hard"], "parts called hard"),
+                                                   (struggle.MIN_SESSIONS - s["sessions"], "readings")) if n > 0]
+        hard_html = (f"<p>You rated <b>{s['rated']}</b> part{'s' if s['rated'] > 1 else ''}. {s['answers']} can be used to test your face as a clue "
+                     "(the camera on, and at least two parts read before it). ")
+        hard_html += ("Your face now helps to spot a hard part: tested on readings it had never seen, it told hard from easier "
+                      f"{s['face']:.0%} of the time (guessing is 50%, the text and your taps alone {s['plain']:.0%}).</p>" if s["ready"]
+                      else f"Before that test it needs {', '.join(need)}.</p>" if need
+                      else "Your face was tested as a clue and didn\u2019t beat the text and your taps, so it isn\u2019t used.</p>")
+    space = struggle.with_space(conn, user_id)
+    if len(space) > 1:
+        hard_html += "<p>Comfort by line spacing: " + ", ".join(f"{lead:g}\u00d7 had {h} hard of {n}" for lead, h, n in space) + ".</p>"
+    if f:
+        hard_html += (f"<p>Find my fit: {fit.LAYOUTS[f['best']]['name']} " + ("reads fastest for you" if f["clear"] else "is slightly ahead, but it\u2019s too close to call")
+                      + f" ({f['rounds']} round{'s' if f['rounds'] > 1 else ''}).</p>")
     mem = words.memory(conn, user_id)
     own = dict(conn.execute("SELECT base, meaning FROM word_memory WHERE user_id = ?", (user_id,)).fetchall())
 
@@ -334,7 +354,8 @@ details > :last-child {{ margin-bottom:24px; }}
 <details><summary>How the pages adapt to you</summary>
 <div class="wide">{adapt_html.replace("<p class='caveat'>", "</div><p class='caveat'>", 1)}
 <h3>What the page expects to be hard</h3>{follow_html}
-{pstate_html}</details>
+{pstate_html}
+<h3>Which parts are hard work</h3>{hard_html}</details>
 
 <details><summary>How you read in each layout</summary>
 <div class="wide">{perf_html.replace("<p class='caveat'>", "</div><p class='caveat'>", 1)}</details>

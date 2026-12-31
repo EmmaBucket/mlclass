@@ -338,8 +338,10 @@ def add_event(conn, session_id, t_ms, kind, value):
 
 
 DEFAULT_PREFS = {"wpm": None, "voice": None, "profile": None,
-                 "autofocus_off": 0, "prompts_off": 0, "hint_seen": 0, "mark_density": None,
-                 "theme": "auto", "typo": None}
+                 "autofocus_off": 0, "hint_seen": 0, "mark_density": None,
+                 "theme": "auto", "typo": None,
+                 # the reader's choice, off until they say yes: questions between parts, and rewards
+                 "questions": 0, "rewards": 0, "goal": "half", "treat": ""}
 
 
 def get_prefs(conn, user_id):

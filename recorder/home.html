@@ -24,6 +24,7 @@ header strong { font-weight:600; margin-right:auto; color:var(--accent); }
 .link { border:0; background:none; min-height:40px; padding:0 12px; border-radius:10px; font-weight:500;
         display:inline-flex; align-items:center; gap:7px; }
 .link:hover, header select:hover { background:var(--sunken); }
+a.link { color:var(--accent); text-decoration:none; }
 header select { field-sizing:content; border:0; background:none; min-height:40px; padding:0 8px; border-radius:10px; font-weight:500; }
 
 /* ---- the page ---- */
@@ -70,7 +71,6 @@ input[type=radio], input[type=checkbox] { accent-color:var(--accent); width:18px
 .mode input { position:absolute; right:14px; top:14px; }
 .mode b { font-weight:600; } .mode small { color:var(--ink-muted); font-size:14px; margin-left:6px; }
 .mode p { margin:7px 0 0; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-.mode mark { background:var(--accent-soft); color:inherit; border-radius:3px; letter-spacing:.06em; font-weight:600; }
 .mode i { font-style:normal; color:var(--ink-dim); }
 
 /* feelings + eye tracking */
@@ -132,6 +132,7 @@ dialog ul { padding-left:20px; margin:6px 0 16px; } dialog .tick { align-items:f
 #toast { position:fixed; left:50%; bottom:104px; transform:translateX(-50%); background:var(--nudge-bg); color:var(--nudge-ink);
          padding:12px 20px; border-radius:14px; max-width:min(620px,90vw); box-shadow:var(--shadow); }
 
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } }
 @media (max-width:820px) {
   .cols { grid-template-columns:minmax(0,1fr); gap:30px; }
   header, main, footer { padding-left:20px; padding-right:20px; }
@@ -178,6 +179,18 @@ dialog ul { padding-left:20px; margin:6px 0 16px; } dialog .tick { align-items:f
       <section id="looks">
         <h2>How should the page look?</h2>
         <div class="modes" id="modes"></div>
+        <a class="link" id="fit" style="display:inline-flex;align-items:center;margin:8px 0 0 -12px">Find the spacing that suits me (3 minutes)</a>
+      </section>
+      <section id="extras">
+        <h2>While you read</h2>
+        <label class="switch"><div><b>Ask me how it’s going</b><span class="hint">A quick “easy, okay or hard?” after each part, and now and then “say it back”. Your answers teach the app what is hard for you.</span></div>
+          <input type="checkbox" id="questions" role="switch"></label>
+        <label class="switch" style="margin-top:16px"><div><b>Reward my progress</b><span class="hint">A dot fills in for each part you read, and a treat waits at the goal you set.</span></div>
+          <input type="checkbox" id="rewards" role="switch"></label>
+        <div class="fields" id="rewardfields" hidden>
+          <label>My goal<select id="goal"><option value="short">A few minutes</option><option value="half">Half the chapter</option><option value="all">The whole chapter</option></select></label>
+          <label>My treat<input type="text" id="treat" maxlength="60" autocomplete="off" placeholder="tea, a walk, one episode…"></label>
+        </div>
       </section>
       <section>
         <label class="switch"><div><b>Follow my eyes</b><span class="hint" id="eyehint"></span></div>
@@ -222,7 +235,7 @@ dialog ul { padding-left:20px; margin:6px 0 16px; } dialog .tick { align-items:f
   <p class="hint">A full name isn’t needed.</p>
   <p style="margin-bottom:0">With the camera on, the app:</p>
   <ul><li>follows where their eyes land on the page</li><li>saves numbers (eye position, blinks, brow movement), never video or photos of them</li>
-      <li>remembers the words they tap, so it can help with them next time</li><li>keeps everything on this computer</li></ul>
+      <li>remembers the words they tap and any answers they give, so it can help them next time</li><li>keeps everything on this computer</li></ul>
   <label class="tick"><input type="checkbox" id="pok" required> <span>They’ve been told this and are happy to take part</span></label>
   <div class="row" style="margin-top:20px"><button class="go" value="add">Add reader</button>
     <button class="link" type="button" id="pcancel">Cancel</button></div>
@@ -278,11 +291,7 @@ function specimen(mode, text){
                     `letter-spacing:${mine.lsp || 0}em;word-spacing:${(mine.wsp || 0) + 2 * (mine.lsp || 0)}em`;
   const sentences = text.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [text];
   if (mode === "skim") p.append(sentences[0], el("i", {textContent:sentences.slice(1).join("")}));
-  else if (mode === "comfort"){
-    const words = text.split(" "), hard = words.slice(0, 22).reduce((a, b) => b.length > a.length ? b : a, "");
-    let used = false;
-    for (const w of words){ if (w === hard && !used){ p.append(el("mark", {textContent:w})); used = true; } else p.append(w); p.append(" "); }
-  } else p.append(text);
+  else p.append(text);
   return p;
 }
 function drawModes(){
@@ -300,7 +309,7 @@ function choose(item, from){
   if (from !== "url") $("url").value = "";
   if (from !== "recent") for (const r of document.querySelectorAll("[name=recent]")) r.checked = false;
   const test = !!item.test;
-  $("looks").hidden = $("more").hidden = test; $("testnote").hidden = !test; $("reuserow").hidden = test;
+  $("looks").hidden = $("more").hidden = $("extras").hidden = test; $("testnote").hidden = !test; $("reuserow").hidden = test;
   drawModes(); summarise();
 }
 function drawRecent(){
@@ -349,6 +358,15 @@ function camLine(){
                               $("glasses").checked && "with glasses"].filter(Boolean).join(", ");
 }
 for (const id of ["camera", "device", "glasses"]) $(id).addEventListener("input", camLine);
+// both are the reader's choice, and both are off until they say yes
+function extras(){
+  for (const k of ["questions", "rewards"]) $(k).checked = !!S.prefs[k];
+  $("goal").value = S.prefs.goal || "half"; $("treat").value = S.prefs.treat || ""; $("rewardfields").hidden = !S.prefs.rewards;
+  $("fit").href = "/fit?k=" + KEY;
+}
+const keep = (k, v) => { S.prefs[k] = v; extras(); return post("/prefs", {uid:S.uid, [k]:v}).catch(e => toast(e.message)); };
+for (const k of ["questions", "rewards"]) $(k).onchange = e => keep(k, e.target.checked ? 1 : 0);
+for (const k of ["goal", "treat"]) $(k).onchange = e => keep(k, e.target.value);
 $("track").onchange = eyes;
 function summarise(){
   $("go").disabled = !picked;
@@ -389,7 +407,7 @@ function drawCameras(list){
   camLine();
 }
 function draw(){
-  drawTheme(); drawReader(); drawRecent();
+  drawTheme(); drawReader(); drawRecent(); extras();
   $("device").value = S.devices[0] || ""; $("devices").replaceChildren(...S.devices.map(d => el("option", {value:d})));
   $("glasses").checked = S.glasses; $("track").checked = S.track; drawCameras([]); eyes(); show(S.run);
   fetch("/cameras?k=" + KEY).then(r => r.json()).then(drawCameras).catch(() => {});
