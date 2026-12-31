@@ -18,6 +18,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from recorder import _env  # noqa: E402,F401  -- re-launches in the mlclass env if needed
 import json
+import math
 import re
 import subprocess
 import time
@@ -31,9 +32,22 @@ import pyautogui
 
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from recorder import db, features, calibrate
+from recorder import db, features, calibrate, screens
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reading.db")
+
+# Started from the home page (app.py): the answers arrive here instead of being
+# asked in windows, and progress goes back as lines that begin with "@".
+FROM_HOME = "ADAPTIVE_SETUP" in os.environ
+
+
+def tell_home(kind, text=""):
+    if FROM_HOME:
+        print(f"@{kind} {text}", flush=True)
+
+
+class CannotRead(Exception):
+    """The chosen page gave too little text to build a reading page from."""
 DEFAULT_URL = "https://gsas.harvard.edu/news/reading-between-leaves-importance-being-good-reader"
 
 
@@ -209,35 +223,7 @@ def ask(title, prompt):
 
 
 # ------------------------------------------------------------------ camera picker
-def camera_inventory():
-    """Cameras in AVFOUNDATION ORDER -- the same order OpenCV indexes -- without
-    opening any of them (no camera light, no iPhone chime). [(name, uid), ...]
-
-    Why not system_profiler (what this used to use): it OMITS Continuity
-    cameras entirely. With an iPhone connected, system_profiler said
-    [FaceTime, C920] while OpenCV saw [FaceTime, C920, iPhone] -- or a
-    different order again -- so "position 1" meant two different cameras and
-    picking the monitor webcam opened the phone.
-    """
-    try:                                    # PyObjC ships with Anaconda
-        import objc
-        ns = {}
-        objc.loadBundle("AVFoundation", ns,
-                        bundle_path="/System/Library/Frameworks/AVFoundation.framework")
-        devs = ns["AVCaptureDevice"].devicesWithMediaType_("vide")
-        got = [(str(d.localizedName()), str(d.uniqueID())) for d in devs]
-        if got:
-            return got
-    except Exception:
-        pass
-    try:                                    # fallback: misses Continuity cameras
-        out = subprocess.run(["system_profiler", "-json", "SPCameraDataType"],
-                             capture_output=True, text=True, timeout=15).stdout
-        cams = json.loads(out).get("SPCameraDataType", [])
-        return [(c.get("_name", "?"), c.get("spcamera_unique-id", c.get("_name", "?")))
-                for c in cams]
-    except Exception:
-        return []
+from recorder.cameras import camera_inventory  # noqa: E402  (kept light: see that file)
 
 
 def camera_fingerprint():
@@ -454,7 +440,7 @@ def tracking_preview(cap, face_mesh):
     SPACE continues (only enabled once tracking is healthy), C switches to the
     next camera (wrong one opened?), Esc aborts.
     Returns True to continue, "switch" to try another camera, False to abort."""
-    win = "tracking check -- SPACE = go, C = other camera, Esc = quit"
+    win = "Camera check"
     while True:
         ok, frame = cap.read()
         if not ok:
@@ -465,7 +451,7 @@ def tracking_preview(cap, face_mesh):
         h, w = frame.shape[:2]
         brightness = float(frame[h//4:3*h//4, w//4:3*w//4].mean())
         if brightness < 60:
-            msgs.append("too dark -- add light in front of you (not behind)")
+            msgs.append("It\u2019s too dark. Put a light in front of you, not behind.")
         if res.multi_face_landmarks:
             lms = res.multi_face_landmarks[0].landmark
             f = features.extract(lms, frame.shape)
@@ -478,23 +464,17 @@ def tracking_preview(cap, face_mesh):
                       features.L_LID_UP, features.L_LID_LOW):
                 cv2.circle(frame, (int(lms[i].x * w), int(lms[i].y * h)), 2, (255, 200, 0), -1)
             if f["norm_x"] is None:
-                msgs.append("eye too small in frame -- move closer to the camera")
+                msgs.append("Move closer to the camera.")
             elif f["ear"] is not None and f["ear"] < 0.18:
-                msgs.append("eyes read as nearly closed -- raise screen or chin")
+                msgs.append("Your eyes look nearly closed. Raise the screen or your chin.")
             elif f["eye_span"] < 90:
-                msgs.append("sit a bit closer")
+                msgs.append("Sit a little closer.")
             else:
                 healthy = True
-                msgs.append("tracking OK -- press SPACE")
+                msgs.append("Your eyes are being followed. Press Space.")
         else:
-            msgs.append("no face found -- face the camera")
-        for j, m in enumerate(msgs):
-            cv2.putText(frame, m, (12, 30 + 28 * j), cv2.FONT_HERSHEY_SIMPLEX,
-                        0.7, (0, 255, 0) if healthy else (0, 0, 255), 2)
-        cv2.putText(frame, "SPACE = start   C = different camera   Esc = quit",
-                    (12, frame.shape[0] - 16), cv2.FONT_HERSHEY_SIMPLEX, 0.6,
-                    (255, 255, 255), 2)
-        cv2.imshow(win, frame)
+            msgs.append("I can\u2019t see a face yet. Look at the camera.")
+        cv2.imshow(win, screens.camera_check(frame, msgs[0], healthy))
         k = cv2.waitKey(15) & 0xFF
         if k == 27:
             cv2.destroyWindow(win); return False
@@ -505,7 +485,7 @@ def tracking_preview(cap, face_mesh):
 
 
 # ---------------------------------------------------------------- calibration
-def run_calibration(cap, face_mesh, screen_w, screen_h):
+def run_calibration(cap, face_mesh, screen_w, screen_h, theme="light"):
     """Fullscreen dots; hold your gaze on each, press SPACE, we sample 15 frames.
     Returns (mapping, mean_error_px) or (None, None) if aborted."""
     pts = calibrate.grid_points(screen_w, screen_h)
@@ -514,14 +494,12 @@ def run_calibration(cap, face_mesh, screen_w, screen_h):
     cv2.namedWindow(win, cv2.WND_PROP_FULLSCREEN)
     cv2.setWindowProperty(win, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
 
-    for (px, py) in pts:
+    for i, (px, py) in enumerate(pts, 1):
         # wait for SPACE while showing the dot
+        page = screens.dot_page(screen_w, screen_h, (px, py), i, len(pts), theme)
         while True:
-            canvas = np.zeros((screen_h, screen_w, 3), np.uint8)
-            cv2.circle(canvas, (px, py), 14, (0, 0, 255), -1)
-            cv2.putText(canvas, "look at the dot, press SPACE (Esc quits)",
-                        (40, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (200, 200, 200), 2)
-            cv2.imshow(win, canvas)
+            pulse = (math.sin(time.monotonic() * 3) + 1) / 2
+            cv2.imshow(win, screens.draw_dot(page, (px, py), theme, pulse=pulse))
             k = cv2.waitKey(30) & 0xFF
             if k == 27:
                 cv2.destroyWindow(win); return None, None
@@ -536,7 +514,9 @@ def run_calibration(cap, face_mesh, screen_w, screen_h):
         # the MEDIAN EAR AT THIS DOT. Sustained low (gazing down) keeps a low
         # median and passes; a blink dips far below whatever the median is.
         raw = []
-        for _ in range(25):
+        for n in range(25):
+            cv2.imshow(win, screens.draw_dot(page, (px, py), theme, filled=(n + 1) / 25))
+            cv2.waitKey(1)                   # also swallows extra taps on Space
             ok, frame = cap.read()
             if not ok:
                 continue
@@ -564,6 +544,22 @@ def run_calibration(cap, face_mesh, screen_w, screen_h):
     mapping, err = calibrate.fit(norm_obs, screen_obs)
     run_calibration.seating = report_resolution(norm_obs, dot_jitter, screen_h)
     return mapping, err
+
+
+def try_again(err, screen_w, screen_h, theme):
+    """Shaky dots: offer another go in the same window. True = do them again."""
+    win = "calibration"
+    cv2.namedWindow(win, cv2.WND_PROP_FULLSCREEN)
+    cv2.setWindowProperty(win, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
+    page = screens.message_page(screen_w, screen_h, "That wasn\u2019t steady enough",
+                                "More light on your face and sitting a little closer usually fixes it.",
+                                "Space  try again          Return  carry on anyway", theme)
+    while True:
+        cv2.imshow(win, page)
+        k = cv2.waitKey(30) & 0xFF
+        if k in (32, 13, 10, 27):
+            cv2.destroyWindow(win)
+            return k == 32
 
 
 def report_resolution(norm_obs, dot_jitter, screen_h, line_px=35.0):
@@ -900,7 +896,7 @@ def resolve_text(cfg):
         out = adapt.build_page(path, os.path.join(os.path.dirname(DB_PATH), "texts"),
                                wpm=pick_text.wpm, model=resolve_text.model,
                                profile=resolve_text.profile, prefs=resolve_text.prefs,
-                               density=resolve_text.density)
+                               density=resolve_text.density, test=bool(cfg.get("test")))
         return "file://" + os.path.abspath(out), os.path.basename(path)
     url = cfg["url"]
     if cfg["kind"] == "url_adaptive":
@@ -913,6 +909,8 @@ def resolve_text(cfg):
             # LOUD failure. This used to print only to a terminal the reader
             # wasn't watching, so the session silently recorded the plain
             # website and the adaptive design appeared "not to work".
+            if FROM_HOME:
+                raise CannotRead(str(e))         # the home page says so, beside the link
             print(f"could not adapt {url} ({e}); asking the reader")
             retry = ask("Adaptive layout not possible",
                         f"This page gave too little text to adapt ({e}).\n\n"
@@ -994,14 +992,22 @@ def open_text(url):
 
     options = webdriver.ChromeOptions()
     options.add_argument("--start-maximized")
+    if ".adaptive.html" in url:              # our own page: a plain window, nothing but the text
+        options.add_argument("--app=" + url)
+        options.add_experimental_option("excludeSwitches", ["enable-automation"])
     try:
         driver = webdriver.Chrome(options=options)
     except Exception:
         from selenium.webdriver.chrome.service import Service
         from webdriver_manager.chrome import ChromeDriverManager
         driver = webdriver.Chrome(service=Service(ChromeDriverManager().install()), options=options)
-    driver.get(url)
     is_ours = ".adaptive.html" in url
+    if is_ours:                          # a plain window opens small: use the whole screen
+        try:
+            driver.set_window_rect(0, 0, *pyautogui.size())
+        except Exception:
+            pass
+    driver.get(url)
     deadline = time.monotonic() + (8 if is_ours else 3)
     while time.monotonic() < deadline:
         try:
@@ -1125,33 +1131,69 @@ class WordIndex:
 
 
 # ---------------------------------------------------------------------- main
-RECORDER_VERSION = "v27: say it back, gentler check-ins, short lines"
+RECORDER_VERSION = "v28: one home page, calmer reading page, test passage"
 
 
 def main():
     print(f"recorder {RECORDER_VERSION}")
     conn = db.connect(DB_PATH)
-    uid = pick_user(conn)
+    cfg = json.loads(os.environ["ADAPTIVE_SETUP"]) if FROM_HOME else None
+    uid = cfg["uid"] if cfg else pick_user(conn)
     if uid is None:
         print("no user chosen"); return
 
     screen_w, screen_h = pyautogui.size()   # calibration + session row need these
 
-    cfg = setup_form(conn, uid)
+    cfg = cfg or setup_form(conn, uid)
     if not cfg:
         print("setup cancelled"); return
     db.set_setting(conn, "last_no_camera", int(cfg.get("no_camera", False)))
+
+    pick_text.wpm = measured_wpm(conn, uid)
+    from recorder import personalize
+    resolve_text.model = personalize.load(conn, uid)      # None until enough data
+    resolve_text.prefs = db.get_prefs(conn, uid)
+    resolve_text.profile = resolve_text.prefs.get("profile") or favourite_profile(conn, uid)
+    resolve_text.density = (resolve_text.prefs.get("mark_density")
+                            or marking_density(conn, uid))
+    if cfg.get("test"):
+        # The test passage looks the same for everyone, with no word marked: data
+        # collected on a page the model had already marked would teach it its own guesses.
+        resolve_text.prefs = {**db.DEFAULT_PREFS, "profile": "focus", "theme": "light",
+                              "prompts_off": 1, "hint_seen": 1}
+        resolve_text.profile, resolve_text.model = "focus", None
+    p = resolve_text.prefs
+    print(f"your settings: mode {resolve_text.profile}, "
+          f"{p.get('wpm') or pick_text.wpm} wpm, voice {p.get('voice') or 'best available'}, "
+          f"marking {resolve_text.density:.0%} of words")
+    if resolve_text.model:
+        print(f"word difficulty: {resolve_text.model['weight_you']:.0%} learned from "
+              f"your own reading ({resolve_text.model['n_words']:,} words)")
+    else:
+        print("word difficulty: general model (not personalised yet)")
+    try:
+        url, text_name = resolve_text(cfg)
+    except CannotRead:
+        tell_home("problem", "There wasn\u2019t enough text on that page. Check that the link opens in your "
+                             "browser and goes to a chapter or article, not a contents page.")
+        return
+    print("ADAPTIVE layout: " + ("YES -> " + os.path.basename(url)
+                                 if url.endswith(".adaptive.html")
+                                 else "NO (reading the original page)"))
 
     if cfg.get("no_camera"):
         cap = face_mesh = mapping = err = None
         calib_note = "reading-only session (no eye tracking)"
         print("reading-only: no camera, no calibration")
     else:
+        tell_home("phase", "camera")
         face_mesh = mp.solutions.face_mesh.FaceMesh(refine_landmarks=True)
         cap = auto_camera(face_mesh,
                           preferred_name=cfg.get("camera") or db.get_setting(conn, "camera_name"))
         if cap is None:
             print("no camera found -- check System Settings > Privacy & Security > Camera")
+            tell_home("problem", "No camera answered. Check System Settings, Privacy & Security, Camera, "
+                                 "or turn off \u201cFollow my eyes\u201d to read without it.")
             return
         pick_camera.chosen = getattr(auto_camera, "chosen", 0)
 
@@ -1198,7 +1240,9 @@ def main():
         else:
             while True:
                 print("calibrating...")
-                mapping, err = run_calibration(cap, face_mesh, screen_w, screen_h)
+                theme = screens.theme_for((resolve_text.prefs or {}).get("theme"))   # same background as the page
+                tell_home("phase", "dots")
+                mapping, err = run_calibration(cap, face_mesh, screen_w, screen_h, theme)
                 if mapping is None:
                     print("calibration aborted"); cap.release(); return
                 verdict = ("word-level ok" if err < 40 else
@@ -1206,31 +1250,9 @@ def main():
                 print(f"calibration error: {err:.0f} px ({verdict})")
                 if err < 120:
                     break
-                again = ask("Calibration", f"Error {err:.0f} px is poor. Type r to redo "
-                            "(fix lighting/seating first), anything else to continue anyway:")
-                if (again or "").strip().lower() != "r":
+                if not try_again(err, screen_w, screen_h, theme):
                     break
 
-    pick_text.wpm = measured_wpm(conn, uid)
-    from recorder import personalize
-    resolve_text.model = personalize.load(conn, uid)      # None until enough data
-    resolve_text.prefs = db.get_prefs(conn, uid)
-    resolve_text.profile = resolve_text.prefs.get("profile") or favourite_profile(conn, uid)
-    resolve_text.density = (resolve_text.prefs.get("mark_density")
-                            or marking_density(conn, uid))
-    p = resolve_text.prefs
-    print(f"your settings: mode {resolve_text.profile}, "
-          f"{p.get('wpm') or pick_text.wpm} wpm, voice {p.get('voice') or 'best available'}, "
-          f"marking {resolve_text.density:.0%} of words")
-    if resolve_text.model:
-        print(f"word difficulty: {resolve_text.model['weight_you']:.0%} learned from "
-              f"your own reading ({resolve_text.model['n_words']:,} words)")
-    else:
-        print("word difficulty: general model (not personalised yet)")
-    url, text_name = resolve_text(cfg)
-    print("ADAPTIVE layout: " + ("YES -> " + os.path.basename(url)
-                                 if url.endswith(".adaptive.html")
-                                 else "NO (reading the original page)"))
     browser, word_map, off_x, off_y = open_text(url)
 
     mm_w, mm_h = display_info()
@@ -1263,6 +1285,7 @@ def main():
     except Exception as e:
         print(f"screenshot failed ({e}); continuing without")
     writer = db.SampleWriter(conn, sid)
+    tell_home("phase", "reading")
 
     word_index = WordIndex(word_map)
     t0 = time.monotonic()          # monotonic: wall clocks jump (NTP), session clocks must not
@@ -1325,7 +1348,8 @@ def main():
                 prefs_state = prefs_json
                 try:
                     new = json.loads(prefs_json)
-                    db.save_prefs(conn, uid, new)
+                    if not cfg.get("test"):      # the test layout is not their choice
+                        db.save_prefs(conn, uid, new)
                     if new.get("typo") != typo_state:
                         typo_state = new.get("typo")     # so layouts can be compared later
                         db.add_event(conn, sid, t_ms, "typo", json.dumps(typo_state))
@@ -1424,10 +1448,13 @@ def main():
         except Exception:
             pass                        # browser busy/navigating: keep last value
 
-    if cap is None:
-        print("reading -- close the browser window when you are done")
-    else:
-        print("recording -- press q in the camera window to stop")
+    def pressed_finish():
+        try:
+            return bool(browser.execute_script("return !!window.__finish"))
+        except Exception:
+            return False                    # busy or changing chapter: ask again next time
+
+    print("reading -- press Finish on the page, or close its window, when you are done")
     try:
         while True:
             if cap is None:
@@ -1440,7 +1467,9 @@ def main():
                     browser.current_url            # raises once the window is closed
                 except Exception:
                     break
-                poll_page(t_ms)
+                poll_page(t_ms)                    # first, so a last answer is not lost
+                if pressed_finish():
+                    break
                 continue
             ok, frame = cap.read()
             if not ok:
@@ -1495,15 +1524,20 @@ def main():
                         pass
                     db.add_event(conn, sid, t_ms, "presence", "away")
 
-            cv2.imshow("recording (q to stop)", frame)
-            if cv2.waitKey(1) & 0xFF == ord("q"):
-                break
+            if not FROM_HOME:                      # your own face beside the text is a distraction;
+                cv2.imshow("recording (q to stop)", frame)      # the check before reading is enough
+                if cv2.waitKey(1) & 0xFF == ord("q"):
+                    break
             if n_frames % 30 == 0:
                 try:
                     browser.current_url            # she closed the browser: we are done
                 except Exception:
                     break
+                if pressed_finish():
+                    poll_page(t_ms)
+                    break
     finally:
+        tell_home("phase", "saving")
         # runs on q, on Ctrl-C, and on any bug: the session is ALWAYS closed out
         # and every resource released. Previously only the flush was protected,
         # so Ctrl-C left the session unsummarised and Chrome/camera running.
@@ -1522,7 +1556,7 @@ def main():
                 pass
 
     # ground truth, while the reading is fresh
-    difficulty = ask("After reading", "How hard was that, 1 (easy) to 5 (very hard)?")
+    difficulty = None if FROM_HOME else ask("After reading", "How hard was that, 1 (easy) to 5 (very hard)?")
     if difficulty:
         db.add_check(conn, sid, "self_report", "difficulty 1-5", difficulty,
                      word_start=0, word_end=max(len(word_map) - 1, 0))
@@ -1530,7 +1564,7 @@ def main():
     # offer to keep the notes as a file, so the reading outlives the app
     n_notes = conn.execute("SELECT COUNT(*) FROM notes WHERE session_id = ?",
                            (sid,)).fetchone()[0]
-    if n_notes:
+    if n_notes and not FROM_HOME:
         want = ask("Your notes", f"You marked {n_notes} passage(s).\n\n"
                    "Save them as a file you can keep? (y/n)")
         if (want or "").strip().lower().startswith("y"):
@@ -1567,6 +1601,12 @@ def main():
         print(f"(could not update the profile page: {e})")
 
     print(f"\nsession {sid} saved ({n_frames} frames at {fps:.0f} fps)")
+    seconds = (conn.execute("SELECT duration_s FROM session_summary WHERE session_id = ?", (sid,)).fetchone()
+               or [None])[0] or n_frames / max(fps, 1e-9)
+    tell_home("saved", json.dumps({
+        "sid": sid, "seconds": round(seconds), "notes": n_notes, "test": bool(cfg.get("test")),
+        # the same rule personalize.py uses to decide what it may learn from
+        "tracking": None if mapping is None else "good" if err < 150 and not flags else "poor"}))
     print("history for this user:")
     for row in db.user_progress(conn, uid):
         # a session that captured no frames has NULL summary stats; formatting

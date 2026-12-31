@@ -24,6 +24,10 @@ import json
 import math
 import os
 import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from recorder.theme import ICONS, TOKENS   # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -324,82 +328,7 @@ def _state_line(model):
             f"{1 - model['weight_you']:.0%} general reading model.")
 
 
-CSS = """
-/* ===== TOKENS. Every colour on the page comes from here, so dark mode is a
-   second block rather than a second stylesheet. Contrast ratios (WCAG, computed
-   not asserted) are noted; warm off-white, never pure white on pure black. ===== */
-:root {
-  --bg:#FBF7F0; --surface:#FFFCF5; --sunken:#F1EBE0;
-  --ink:#3D3732;        /* 10.98:1 on bg */
-  --ink-muted:#6E6357;  /*  5.48:1 */
-  --ink-dim:#726A61;    /*  4.98:1  skim body text (opacity .4 was 2.49:1) */
-  --ink-ghost:#C6BFB6;  /*  1.71:1  focus spotlight, deliberately faint */
-  --line:#E0D8CB; --line-strong:#9C8D7B;
-  --accent:#6B4A8F; --on-accent:#FFFCF5;
-  --accent-soft:#EFE7F6; --on-accent-soft:#4A356A;
-  --code-bg:#F1EBE0; --code-ink:#4A423A;
-  --fig-plate:#FFFFFF;
-  --hl:#BED9EC;            --hl-edge:#1E79B9;
-  --hl-note:#B4E0BC;       --hl-note-edge:#268539;
-  --hl-question:#F3CBD2;   --hl-question-edge:#DC2A47;
-  --hl-definition:#D9D1EF; --hl-definition-edge:#7D5FD5;
-  --hl-important:#F2D287;  --hl-important-edge:#986C06;
-  --hl-todo:#B4E0BC;       --hl-todo-edge:#268539;
-  --speak:#F7CA35; --on-speak:#3D3732;
-  --emph:#FBEBB8;          /* the author's bold, comfort mode */
-  --rail:#6B4A8F; --rail-track:#E9E1D4;
-  --select:#CFE0F0;
-  --danger:#B03030; --ok:#2E7D32;
-  --shadow:0 2px 10px rgba(61,55,50,.10);
-  --nudge-bg:#4B3B60; --nudge-ink:#FFFCF5;
-}
-:root[data-theme="dark"] {
-  --bg:#1C1B19; --surface:#262421; --sunken:#141311;
-  --ink:#D4CEC5; --ink-muted:#999182; --ink-dim:#958C7E; --ink-ghost:#4A453E;
-  --line:#35322D; --line-strong:#777066;
-  --accent:#B79BDA; --on-accent:#1C1B19;
-  --accent-soft:#2C2440; --on-accent-soft:#C9B6E4;
-  --code-bg:#141311; --code-ink:#C3BCB0;
-  --fig-plate:#E8E4DC;
-  --hl:#243642;            --hl-edge:#2E87C6;
-  --hl-note:#233928;       --hl-note-edge:#339346;
-  --hl-question:#50282E;   --hl-question-edge:#DD4F67;
-  --hl-definition:#372F50; --hl-definition-edge:#8A71D6;
-  --hl-important:#3E3218;  --hl-important-edge:#A6790D;
-  --hl-todo:#233928;       --hl-todo-edge:#339346;
-  --speak:#E8C64A; --on-speak:#1C1B19;
-  --emph:#3E3218;
-  --rail:#B79BDA; --rail-track:#302D29;
-  --select:#2A3D4C;
-  --danger:#E06B6B; --ok:#6FBF73;
-  --shadow:0 2px 10px rgba(0,0,0,.45);
-  --nudge-bg:#C9B6E4; --nudge-ink:#1C1B19;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg:#1C1B19; --surface:#262421; --sunken:#141311;
-    --ink:#D4CEC5; --ink-muted:#999182; --ink-dim:#958C7E; --ink-ghost:#4A453E;
-    --line:#35322D; --line-strong:#777066;
-    --accent:#B79BDA; --on-accent:#1C1B19;
-    --accent-soft:#2C2440; --on-accent-soft:#C9B6E4;
-    --code-bg:#141311; --code-ink:#C3BCB0;
-    --fig-plate:#E8E4DC;
-    --hl:#243642;            --hl-edge:#2E87C6;
-    --hl-note:#233928;       --hl-note-edge:#339346;
-    --hl-question:#50282E;   --hl-question-edge:#DD4F67;
-    --hl-definition:#372F50; --hl-definition-edge:#8A71D6;
-    --hl-important:#3E3218;  --hl-important-edge:#A6790D;
-    --hl-todo:#233928;       --hl-todo-edge:#339346;
-    --speak:#E8C64A; --on-speak:#1C1B19;
-    --emph:#3E3218;
-    --rail:#B79BDA; --rail-track:#302D29;
-    --select:#2A3D4C;
-    --danger:#E06B6B; --ok:#6FBF73;
-    --shadow:0 2px 10px rgba(0,0,0,.45);
-    --nudge-bg:#C9B6E4; --nudge-ink:#1C1B19;
-  }
-}
-
+CSS = TOKENS + """
 /* ===== TYPOGRAPHY IS DATA. Each mode sets defaults; the reader's own
    adjustments override them (set as inline custom properties by JS and stored
    in the database). Measure is in ch -- CHARACTERS -- because "34rem" against a
@@ -411,74 +340,68 @@ body.comfort { --size:22px; --lead:1.9; --measure:62ch; --wsp:.16em; --lsp:0em;
 body.focus   { --size:19px; --lead:1.65; --measure:58ch; --wsp:0em; --lsp:0em;
                --font:Georgia,serif; --pgap:1.1em; }
 body.skim    { --size:19px; --lead:1.75; --measure:56ch; --wsp:0em; --lsp:0em;
-               --font:-apple-system,system-ui,sans-serif; --pgap:1.3em; }
+               --font:var(--ui); --pgap:1.3em; }
 
 * { box-sizing:border-box; }
 body { margin:0; background:var(--bg); color:var(--ink);
        transition:background .18s linear, color .18s linear; }
 ::selection { background:var(--select); color:var(--ink); }
 
-/* ---- toolbar ---- */
-#bar { position:sticky; top:0; z-index:9; display:flex; align-items:center; gap:10px;
-       padding:8px 14px; background:var(--surface); border-bottom:1px solid var(--line);
-       font:15px/1 -apple-system,system-ui,sans-serif; }
-#brand { font:700 14px -apple-system,sans-serif; color:var(--accent); white-space:nowrap;
-         margin-right:4px; }
-#modes { display:inline-flex; background:var(--sunken); border:1px solid var(--line);
-         border-radius:11px; padding:2px; }
-#modes button { appearance:none; border:0; background:none; color:var(--ink-muted);
-                font:600 14px/1 -apple-system,sans-serif; padding:8px 14px; border-radius:9px;
-                cursor:pointer; min-height:34px; }
-#modes button:hover { color:var(--ink); }
-#modes button.on { background:var(--accent); color:var(--on-accent); box-shadow:var(--shadow); }
-#bar button, #bar .ctl { font:14px/1 -apple-system,sans-serif; min-height:34px; padding:0 12px;
-              border:1px solid var(--line-strong); border-radius:11px; background:var(--surface);
-              color:var(--ink); cursor:pointer; display:inline-flex; align-items:center; gap:5px; }
-#bar button:hover, #bar .ctl:hover { background:var(--sunken); }
-#bar button.on { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
-#bar button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-#modes button { border:0; min-height:30px; }
-#rbar { margin-left:auto; display:flex; align-items:center; gap:8px;
-        font:14px -apple-system,sans-serif; }
-#pace { display:inline-flex; align-items:center; border:1px solid var(--line-strong);
-        border-radius:11px; overflow:hidden; background:var(--surface); min-height:34px; }
-#pace button { border:0; border-radius:0; min-height:32px; width:32px; padding:0;
-               justify-content:center; font-size:17px; }
-#wpm { min-width:64px; text-align:center; font:13px -apple-system,sans-serif;
-       color:var(--ink-muted); border-inline:1px solid var(--line); padding:0 6px; }
+/* ---- toolbar: how it looks | the voice | tools. Borders only where something is
+   chosen or being used, so the page stays the loudest thing on screen ---- */
+#bar { position:sticky; top:0; z-index:9; display:flex; align-items:center; justify-content:space-between;
+       gap:12px; padding:9px 18px; background:var(--bg); border-bottom:1px solid var(--line);
+       font:500 15px/1 var(--ui); }
+#bar > div { display:flex; align-items:center; gap:4px; }
+#bar button, .ctl { font:500 15px/1 var(--ui); min-height:38px; padding:0 12px; border:0; border-radius:10px;
+       background:none; color:var(--ink); cursor:pointer; display:inline-flex; align-items:center; gap:7px;
+       white-space:nowrap; }
+#bar button:hover, .ctl:hover { background:var(--sunken); }
+#bar button:focus-visible, .ctl:focus-visible { outline:3px solid var(--accent); outline-offset:1px; }
+#bar .ic { flex:none; }
+#modes button { color:var(--ink-muted); }
+#modes button.on { background:var(--accent-soft); color:var(--on-accent-soft); }
+#bar #play { background:var(--accent); color:var(--on-accent); padding:0 16px; }
+#bar #play:hover { filter:brightness(1.08); }
+#bar #play.on { background:var(--speak); color:var(--on-speak); }
+#wpm { min-width:66px; text-align:center; font:14px var(--ui); color:var(--ink-muted); }
+#pace button { width:36px; padding:0; justify-content:center; font-size:19px; color:var(--ink-muted); }
+#pace { display:flex; align-items:center; }
+#bar button.on:not(#play) { background:var(--accent-soft); color:var(--on-accent-soft); }
+#nextbar { margin-left:8px; }
+@media (max-width:1040px) { #bar .word { display:none; } }
+@media (max-width:700px) { #pace, #modes button:not(.on) { display:none; } }
+/* the test passage: the same plain page for every reader, so results compare */
+:root[data-test] #bar, :root[data-test] .speak, :root[data-test] #text p.here::before { display:none; }
+#end { text-align:center; margin:56px 0 90px; }
+#end button { font:600 18px var(--ui); min-height:54px; padding:0 30px; border:1.5px solid var(--accent); border-radius:14px;
+              background:none; color:var(--accent); cursor:pointer; letter-spacing:0; word-spacing:0; }
+#end button:hover, :root[data-test] #end button { background:var(--accent); color:var(--on-accent); }
+#saving { position:fixed; inset:0; z-index:60; display:grid; place-items:center; background:var(--bg); color:var(--ink);
+          font:600 26px var(--ui); }
 /* its own element, not a .nudge: nudge() reuses and then removes any .nudge on
    the page, which would have wiped a question while it was being read */
 .ask { position:fixed; left:50%; transform:translateX(-50%); bottom:26px; z-index:41;
        background:var(--nudge-bg); color:var(--nudge-ink); padding:12px 18px; border-radius:20px;
-       font:15px -apple-system,sans-serif; box-shadow:0 4px 16px rgba(0,0,0,.25); }
+       font:15px var(--ui); box-shadow:0 4px 16px rgba(0,0,0,.25); }
 .ask button { margin-left:6px; border:1px solid var(--nudge-ink); border-radius:10px;
-              background:transparent; color:var(--nudge-ink); font:14px -apple-system,sans-serif;
+              background:transparent; color:var(--nudge-ink); font:14px var(--ui);
               padding:4px 11px; cursor:pointer; }
 .ask button:hover { background:var(--nudge-ink); color:var(--nudge-bg); }
-#rbar select { font:13px -apple-system,sans-serif; padding:6px 8px; border-radius:11px;
-               border:1px solid var(--line-strong); background:var(--surface); color:var(--ink);
-               max-width:140px; min-height:34px; }
-#play.on { background:var(--ok); color:#fff; border-color:var(--ok); }
-#focusbtn.on { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
-#theme, #textbtn { padding:0 10px; }
-#profile { font:13px -apple-system,sans-serif; text-decoration:none; color:var(--accent);
-           border:1px solid var(--line-strong); border-radius:11px; padding:0 12px;
-           min-height:34px; display:inline-flex; align-items:center; }
-#profile:hover { background:var(--sunken); }
 #nextbar { margin-left:8px; }
 
-/* ---- status + hint strips ---- */
-#pstate { background:var(--accent-soft); color:var(--on-accent-soft); padding:6px 16px;
-          font:12.5px -apple-system,sans-serif; border-bottom:1px solid var(--line); }
-#hint { background:var(--accent-soft); color:var(--on-accent-soft); border-bottom:1px solid var(--line);
-        padding:10px 16px; font:14px/1.5 -apple-system,sans-serif; display:flex; gap:10px;
-        align-items:center; }
-#hint .h3 { padding:0 3px; }
-#hint button { margin-left:auto; border:none; background:none; cursor:pointer;
-               font-size:15px; opacity:.6; color:inherit; }
+/* ---- help: on request, never above the text ---- */
+#help { border:0; border-radius:18px; padding:26px 30px; width:min(520px,92vw); background:var(--surface); color:var(--ink);
+        font:16px/1.5 var(--ui); box-shadow:0 12px 40px rgba(0,0,0,.28); }
+#help::backdrop { background:rgba(28,27,25,.45); }
+#help h4 { margin:0 0 14px; font-size:20px; font-weight:600; }
+#help dl { display:grid; grid-template-columns:max-content 1fr; gap:10px 18px; margin:0; }
+#help dt { font-weight:600; } #help dd { margin:0; }
+#help kbd { font:600 14px var(--ui); background:var(--sunken); border-radius:6px; padding:3px 9px; }
+#help p { color:var(--ink-muted); font-size:14px; margin:18px 0; }
 
 /* ---- the reading surface ---- */
-#text { margin:32px auto; padding:0 24px; max-width:var(--measure);
+#text { margin:44px auto; padding:0 24px; max-width:var(--measure);
         font:var(--size)/var(--lead) var(--font);
         /* Wider letters need wider word gaps too: letter spacing raised on its
            own SLOWED reading in Galliussi et al. 2020 (64 children with dyslexia,
@@ -488,11 +411,15 @@ body { margin:0; background:var(--bg); color:var(--ink);
         text-align:left; hyphens:none; }
 #text p { margin:0 0 var(--pgap); }
 p { position:relative; }
-.speak { position:absolute; left:-34px; top:2px; border:none; background:none;
-         cursor:pointer; font-size:15px; opacity:.35; color:var(--ink-muted); }
-.speak:hover { opacity:1; }
-#text h2 { font-size:1.35em; margin:1.6em 0 .5em; line-height:1.3; }
-#text h3 { font-size:1.12em; margin:1.3em 0 .4em; line-height:1.35; }
+.speak { position:absolute; left:-58px; top:.1em; width:34px; height:34px; border:none; border-radius:9px; background:none;
+         cursor:pointer; opacity:0; color:var(--ink-muted); display:grid; place-items:center; letter-spacing:0;
+         transition:opacity .15s; }
+p:hover > .speak, p.here > .speak, .speak:focus-visible { opacity:.75; }
+.speak:hover { opacity:1; background:var(--sunken); }
+@media (hover:none) { .speak { opacity:.6; } }
+#text h2 { font-size:1.45em; margin:1.7em 0 .5em; line-height:1.25; text-wrap:balance; }
+#text h2:first-child { font-size:1.75em; margin-top:0; }
+#text h3 { font-size:1.16em; margin:1.5em 0 .4em; line-height:1.35; text-wrap:balance; }
 #text h2 span[data-w], #text h3 span[data-w] { letter-spacing:normal; }
 
 /* the document's OWN emphasis, in every mode */
@@ -507,7 +434,7 @@ pre.code { background:var(--code-bg); color:var(--code-ink); border:1px solid va
            overflow-x:auto; margin:14px 0; }
 pre.code code { font:14px/1.55 "SF Mono",Menlo,Consolas,monospace; white-space:pre;
                 letter-spacing:normal !important; word-spacing:normal !important; }
-pre.code .cl { display:block; }
+pre.code .cl { display:block; min-height:1.55em; }
 body.skim pre.code .cl, body.comfort pre.code .cl, body.focus pre.code .cl { opacity:1; }
 
 /* rendered maths: lining figures so a subscript 0 is not mistaken for an o */
@@ -526,25 +453,27 @@ body.skim #text p span.math, body.skim #text p span.mathdisp { opacity:1; }
 figure.fig { margin:22px 0; text-align:center; }
 figure.fig img { max-width:100%; height:auto; border:1px solid var(--line); border-radius:6px;
                  background:var(--fig-plate); padding:6px; }
-figure.fig figcaption { font:13px/1.5 -apple-system,sans-serif; color:var(--ink-muted); margin-top:6px; }
+figure.fig figcaption { font:13px/1.5 var(--ui); color:var(--ink-muted); margin-top:6px; }
 body.skim figure.fig img { opacity:1; }
 
 /* next chapter */
 #next { display:block; margin:40px auto 80px; max-width:var(--measure); padding:16px 20px;
         background:var(--accent); color:var(--on-accent); border-radius:12px; text-decoration:none;
-        font:600 17px -apple-system,sans-serif; text-align:center; }
+        font:600 17px var(--ui); text-align:center; }
 #next small { display:block; font-weight:400; opacity:.85; margin-top:3px; font-size:13px; }
 #next:hover { filter:brightness(1.08); }
 
 /* focus spotlight, progress, presence */
 body.focusing #text p, body.focusing #text pre { opacity:.28; transition:opacity .5s; }
 body.focusing #text p.here, body.focusing #text pre.here { opacity:1; }
-#text p.here { box-shadow:-14px 0 0 -11px var(--accent); }
+/* beside the text, never touching the first letters */
+#text p.here::before { content:""; position:absolute; left:-20px; top:.35em; bottom:.35em; width:3px;
+                       border-radius:3px; background:var(--accent); opacity:.55; }
 .resume { animation:resumeflash 2.4s ease-out 1; }
 @keyframes resumeflash { 0% { background:var(--speak); } 100% { background:transparent; } }
 #rail { position:fixed; left:0; top:0; height:3px; background:var(--rail);
         width:0; z-index:30; transition:width .3s; }
-#left { position:fixed; right:14px; bottom:12px; font:12px -apple-system,sans-serif;
+#left { position:fixed; right:14px; bottom:12px; font:12px var(--ui);
         color:var(--ink-muted); background:var(--surface); padding:5px 10px; border-radius:12px;
         border:1px solid var(--line); z-index:12; }
 /* With short lines the text column gets very narrow. Code, figures and the
@@ -553,21 +482,21 @@ body.focusing #text p.here, body.focusing #text pre.here { opacity:1; }
   width:max(100%, min(600px, calc(100vw - 48px))); margin-left:50%; transform:translateX(-50%); }
 .recall { margin:26px auto; background:var(--surface);
           border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:10px;
-          padding:14px 16px; font:15px/1.5 -apple-system,sans-serif; color:var(--ink); }
+          padding:14px 16px; font:15px/1.5 var(--ui); color:var(--ink); }
 .recall b { display:block; margin-bottom:6px; }
 .recall textarea { width:100%; height:52px; border:1px solid var(--line-strong); border-radius:6px;
-                   padding:6px; font:14px -apple-system,sans-serif; background:var(--surface);
+                   padding:6px; font:14px var(--ui); background:var(--surface);
                    color:var(--ink); }
 .recall .done { color:var(--ok); font-size:14px; margin-top:8px; }
 .recall .choices { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
-.recall button { font:15px -apple-system,sans-serif; padding:8px 16px; border-radius:8px; cursor:pointer;
+.recall button { font:15px var(--ui); padding:8px 16px; border-radius:8px; cursor:pointer;
                  border:1px solid var(--line-strong); background:var(--surface); color:var(--ink); }
 .recall button:hover { background:var(--sunken); }
 .recall button.quiet { border-color:transparent; color:var(--ink-muted); font-size:13px; padding:8px; }
 .recall.waiting { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
 .nudge { position:fixed; left:50%; transform:translateX(-50%); bottom:26px; z-index:40;
          background:var(--nudge-bg); color:var(--nudge-ink); padding:10px 16px; border-radius:20px;
-         font:14px -apple-system,sans-serif; box-shadow:0 4px 16px rgba(0,0,0,.25); }
+         font:14px var(--ui); box-shadow:0 4px 16px rgba(0,0,0,.25); }
 
 /* karaoke */
 .speaking { background:var(--speak); color:var(--on-speak); border-radius:3px; }
@@ -586,7 +515,7 @@ body.skim .speaking { opacity:1 !important; }
 /* ---- side panels (notes, text settings) ---- */
 #notes, #textpanel { position:fixed; right:0; top:52px; bottom:0; width:300px; background:var(--surface);
          color:var(--ink); border-left:1px solid var(--line); padding:14px 14px 40px; overflow:auto;
-         display:none; font:14px/1.5 -apple-system,sans-serif; z-index:8; box-shadow:var(--shadow); }
+         display:none; font:14px/1.5 var(--ui); z-index:8; box-shadow:var(--shadow); }
 #notes.open, #textpanel.open { display:block; }
 body.notes-open #text, body.text-open #text { margin-right:336px; }
 @media (max-width:820px) { body.notes-open #text, body.text-open #text { margin-right:0; } }
@@ -599,7 +528,7 @@ body.notes-open #text, body.text-open #text { margin-right:336px; }
 #notes .del { position:absolute; right:0; top:8px; border:none; background:none;
               font-size:17px; color:var(--danger); cursor:pointer; opacity:.55; line-height:1; }
 #notes .del:hover { opacity:1; }
-#clearmarks { margin-top:10px; font:12px -apple-system,sans-serif; padding:5px 10px;
+#clearmarks { margin-top:10px; font:12px var(--ui); padding:5px 10px;
               border:1px solid var(--line-strong); border-radius:8px; background:var(--surface);
               cursor:pointer; color:var(--danger); }
 #notes .tags { margin:6px 0 4px; display:flex; gap:4px; flex-wrap:wrap; }
@@ -608,7 +537,7 @@ body.notes-open #text, body.text-open #text { margin-right:336px; }
 #notes .tags button.on { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
 #notes .filter { margin-bottom:10px; font-size:12px; color:var(--ink-muted); }
 #notes .filter select, #notes textarea {
-     font:13px -apple-system,sans-serif; border:1px solid var(--line-strong); border-radius:6px;
+     font:13px var(--ui); border:1px solid var(--line-strong); border-radius:6px;
      background:var(--surface); color:var(--ink); }
 #notes .filter select { font-size:12px; padding:3px; }
 #notes textarea { width:100%; height:54px; padding:6px; }
@@ -618,7 +547,7 @@ body.notes-open #text, body.text-open #text { margin-right:336px; }
 #textpanel label b { color:var(--ink); float:right; font-weight:500; }
 #textpanel input[type=range] { width:100%; accent-color:var(--accent); }
 #textpanel .row { display:flex; gap:6px; margin-top:14px; }
-#textpanel .row button { flex:1; font:12.5px -apple-system,sans-serif; padding:7px 8px;
+#textpanel .row button { flex:1; font:12.5px var(--ui); padding:7px 8px;
      border:1px solid var(--line-strong); border-radius:8px; background:var(--surface);
      color:var(--ink); cursor:pointer; }
 #textpanel .row button:hover { background:var(--sunken); }
@@ -676,7 +605,7 @@ function applyTheme(t){
   if (t === "light" || t === "dark") r.dataset.theme = t; else delete r.dataset.theme;
   window.__theme = t;
   const b = document.getElementById("theme");
-  if (b) b.innerHTML = t === "dark" ? "&#9790;" : t === "light" ? "&#9728;" : "&#9681;";
+  if (b){ b.innerHTML = ICONS[t] || ICONS.auto; b.title = t === "auto" ? "Colours follow your Mac" : t === "dark" ? "Dark" : "Light"; }
 }
 function setTheme(t){ localStorage.setItem("theme", t); applyTheme(t); publishPrefs(); }
 applyTheme(pref("theme", "auto"));
@@ -758,7 +687,8 @@ window.__profile = pref("profile", DEFAULT_PROFILE);
 function setProfile(p){
   window.__profile = p; localStorage.setItem("profile", p); publishPrefs();
   applyTypo(); bumpLayout();
-  document.body.className = p;
+  document.body.classList.remove(...PROFILES);     // only the layout: open panels and the
+  document.body.classList.add(p);                  // spotlight used to be wiped here too
   for (const b of document.querySelectorAll("#bar button[data-p]"))
     b.classList.toggle("on", b.dataset.p === p);
 }
@@ -825,13 +755,28 @@ document.addEventListener("DOMContentLoaded", () => {
   updateProgress();
   markHere();
   if (localStorage.getItem("focusing")) setFocusing(true);
-  const hint = document.getElementById("hint");
-  if (pref("hint_seen", 0)) hint.style.display = "none";
-  document.getElementById("hintx").onclick = () => {
-    hint.style.display = "none"; localStorage.setItem("hint_seen", "1"); publishPrefs();
-  };
+  for (const b of [document.getElementById("finish"), document.querySelector("#end button")]) b.onclick = finishReading;
+  const help = document.getElementById("help");
+  document.getElementById("helpbtn").onclick = () => help.showModal();
+  document.getElementById("helpclose").onclick = () => help.close();
+  help.onclick = (e) => { if (e.target === help) help.close(); };       // click outside
+  if (!prefOn("hint_seen")){                    // said once, ever, and it leaves by itself
+    localStorage.setItem("hint_seen", "1");
+    nudge("Select any sentence to highlight it. Press ? for more.");
+  }
   publishPrefs();
 });
+
+// The recorder looks for __finish, saves everything and closes this window.
+function finishReading(){
+  if (tts.on) stopTTS();
+  publishPrefs();
+  window.__finish = 1;
+  const s = document.createElement("div");
+  s.id = "saving"; s.textContent = "Saving your reading\u2026";
+  document.body.append(s);
+  setTimeout(() => { s.textContent = "You can close this window now."; }, 8000);
+}
 
 // ---------------- attention, progress, recall ----------------
 // Long technical reading fails in a specific way: you keep looking at the page
@@ -873,7 +818,7 @@ function setFocusing(on){
   markHere();
   localStorage.setItem("focusing", on ? "1" : "");
   const b = document.getElementById("focusbtn");
-  if (b){ b.classList.toggle("on", on); b.textContent = on ? "focus: on" : "focus"; }
+  if (b){ b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }
 }
 // the ONLY way focus changes, from any of: F, Esc, the toolbar button, the
 // nudge's exit link, or the eye tracker
@@ -883,7 +828,7 @@ function toggleFocus(force){
   if (!on){
     // a manual exit is a decision: do not let the tracker override it again
     localStorage.setItem("autofocus_off", "1"); publishPrefs();
-    nudge("Focus mode off — it will stay off");
+    nudge("Spotlight off");
   }
 }
 // the recorder calls this from the eye tracker: "low" when the reader's gaze has
@@ -968,6 +913,11 @@ function nudge(msg){
 const recalls = [];
 function setupRecall(){
   let acc = 0, n = 0, start = 0;
+  if (document.documentElement.dataset.test){      // test passage: one card, at the end,
+    const last = paragraphs().pop();               // so nothing interrupts the reading itself
+    if (last) last.after(recallCard(1, 0));
+    return;
+  }
   paragraphs().forEach((p, i) => {
     acc += p.querySelectorAll("span[data-w]").length;
     if (acc < 700) return;
@@ -1251,7 +1201,9 @@ document.addEventListener("keydown", (e) => {
     if (lastMark !== null && marks[lastMark]){ removeMark(lastMark); lastMark = null;
       nudge("Highlight removed"); }
   }
+  if (document.getElementById("help").open) return;      // Esc there just closes the card
   if (e.key === "f" || e.key === "F") toggleFocus();
+  if (e.key === "?") document.getElementById("help").showModal();
   if (e.key === "Escape"){
     if (document.body.classList.contains("focusing")) toggleFocus(false);
     else { showNotes(false); showText(false); }
@@ -1284,7 +1236,7 @@ function publish(){                    // the recorder polls this and logs chang
 }
 function updateTTSUI(){
   const p = document.getElementById("play");
-  p.textContent = tts.on ? "\u25a0 stop" : "\u25b6 read along";
+  p.innerHTML = tts.on ? ICONS.stop + "Stop" : ICONS.play + "Read along";
   p.classList.toggle("on", tts.on);
   document.getElementById("wpm").textContent = tts.wpm + " wpm";
 }
@@ -1461,7 +1413,7 @@ function speakPar(i, startWord){
 
 
 def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
-               next_href=None, next_title=None, prefs=None, density=0.12):
+               next_href=None, next_title=None, prefs=None, density=0.12, test=False):
     """text/markdown file -> adaptive html page. Returns the output path.
     wpm: the reader's own measured pace (recorder computes it from their
     best-calibrated sessions); becomes the read-along default speed."""
@@ -1515,7 +1467,7 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
             for line in lines:
                 rendered.append(f'<span data-w="{widx}" class="cl">{html.escape(line)}</span>')
                 widx += 1
-            body.append("<pre class='code'><code>" + "\n".join(rendered) + "</code></pre>")
+            body.append("<pre class='code'><code>" + "".join(rendered) + "</code></pre>")   # each line is its own block
             continue
         # (this used to strip # and ** as "noise" -- that was the bug that made
         # the adaptive page lose every heading and every bolded term)
@@ -1602,7 +1554,7 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
             if re.search(r"[.!?][\"\')]?$", w):
                 first_sentence = False
         speak = ("" if heading else
-                 '<button class="speak" title="read aloud from here">&#128264;</button>')
+                 '<button class="speak" title="Read aloud from here" aria-label="Read aloud from here">' + ICONS["speaker"] + '</button>')
         body.append(f"<{tag}>" + speak + " ".join(words_html) + f"</{tag}>")
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, os.path.basename(text_path) + ".adaptive.html")
@@ -1614,40 +1566,37 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
     with open(out, "w", encoding="utf-8") as fh:
         theme = (prefs or {}).get("theme") if isinstance(prefs, dict) else None
         root_attr = f" data-theme='{theme}'" if theme in ("light", "dark") else ""
+        root_attr += " data-test='1'" if test else ""
         fh.write(f"<!doctype html><html{root_attr}><head><meta charset='utf-8'>"
                  f"<title>{html.escape(os.path.basename(text_path))}</title>"
                  f"<style>{CSS}</style><script>const DEFAULT_WPM={int(wpm)};"
                  f"const DEFAULT_PROFILE={profile!r};"
-                 f"const PREFS={json.dumps(prefs or {})};{JS}</script></head>"
+                 f"const PREFS={json.dumps(prefs or {})};const ICONS={json.dumps(ICONS)};{JS}</script></head>"
                  f"<body class='{profile}'>"
-                 "<div id='bar'><span id='brand'>&#128065; Adaptive Reading</span>"
-                 "<div id='modes'><button data-p='comfort'>Comfort</button>"
-                 "<button data-p='focus'>Focus</button>"
+                 "<div id='bar'><div id='modes' role='group' aria-label='Page layout'>"
+                 "<button data-p='comfort'>Comfort</button><button data-p='focus'>Focus</button>"
                  "<button data-p='skim'>Skim</button></div>"
-                 "<div id='rbar'>"
-                 "<div id='pace'><button id='slower' title='slower'>&minus;</button>"
-                 "<span id='wpm'></span><button id='faster' title='faster'>+</button></div>"
-                 "<button id='play'>&#9654; read along</button>"
-                 "<button id='focusbtn' title='dim everything except the passage "
-                 "you are reading (F)'>focus</button>"
-                 "<button id='marks' title='highlights and notes (N)'>&#9998; notes</button>"
-                 "<button id='textbtn' title='text size, spacing, voice (T)'>Aa</button>"
-                 "<button id='theme' title='light / dark'>&#9681;</button>"
-                 "<a id='profile' href='../progress.html' title='your reading profile'>"
-                 "&#128100; my reading</a>"
-                 "</div></div>"
-                 f"<div id='pstate'>{_state_line(model)}</div>"
-                 "<div id='hint'><span>This page adapts to you: "
-                 "<b>select any sentence</b> to highlight and note it "
-                 "(or <b>M</b> for the sentence you are on) &middot; <b>N</b> opens your "
-                 "notes &middot; <b>T</b> adjusts text size and spacing &middot; "
-                 "<b>F</b> or <b>Esc</b> toggles focus &middot; "
-                 "<span class='h3'>marked words</span> are ones readers usually find "
-                 "hard &middot; pick a mode above &middot; &#9654; reads along at your "
-                 "own measured pace.</span><button id='hintx' title='got it'>&#10005;"
-                 "</button></div>"
+                 "<div id='voicebar'><button id='play'></button>"
+                 "<div id='pace'><button id='slower' title='Slower' aria-label='Slower'>&minus;</button>"
+                 "<span id='wpm'></span><button id='faster' title='Faster' aria-label='Faster'>+</button></div></div>"
+                 "<div id='tools'>"
+                 f"<button id='focusbtn' title='Dim everything except the paragraph you are on (F)'>{ICONS['spot']}"
+                 "<span class='word'>Spotlight</span></button>"
+                 f"<button id='marks' title='Your highlights and notes (N)'>{ICONS['note']}<span class='word'>Notes</span></button>"
+                 "<button id='textbtn' title='Text size, spacing and voice (T)'>Aa<span class='word'>Text</span></button>"
+                 "<button id='theme' aria-label='Light or dark'></button>"
+                 f"<button id='helpbtn' title='Help (?)' aria-label='Help'>{ICONS['help']}</button>"
+                 "<button id='finish' title='Save and close'>Finish</button></div></div>"
+                 "<dialog id='help'><h4>While you read</h4><dl>"
+                 "<dt>Select text</dt><dd>Highlight it and write a note</dd>"
+                 "<dt><kbd>M</kbd></dt><dd>Highlight the sentence you are on</dd>"
+                 "<dt><kbd>N</kbd></dt><dd>Open your notes</dd>"
+                 "<dt><kbd>T</kbd></dt><dd>Change text size, spacing or voice</dd>"
+                 "<dt><kbd>F</kbd></dt><dd>Spotlight one paragraph. <kbd>Esc</kbd> turns it off</dd>"
+                 "<dt>Comfort</dt><dd>Marks the words readers usually find hard</dd></dl>"
+                 f"<p>{_state_line(model)}</p><button class='ctl' id='helpclose'>Close</button></dialog>"
                  "<div id='rail'></div><div id='left'></div>"
-                 f"<div id='text'>{''.join(body)}{nav}</div>"
+                 f"<div id='text'>{''.join(body)}{nav}<div id='end'><button>I\u2019ve finished reading</button></div></div>"
                  "<div id='notes'><button id='noteclose' title='close'>&times;</button>"
                  "<h4>Marked while reading</h4>"
                  "<div class='filter'>show: <select id='tagfilter'>"
@@ -1660,7 +1609,7 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
                  "&middot; N or Esc closes this panel</p>"
                  "<button id='clearmarks'>clear all highlights</button></div>"
                  "<div id='textpanel'><button id='textclose' title='close'>&times;</button>"
-                 "<h4>Text &amp; voice</h4>"
+                 "<h4>Text and voice</h4>"
                  "<label>Size <b id='v-size'></b></label>"
                  "<input type='range' id='s-size' min='16' max='30' step='1'>"
                  "<label>Line spacing <b id='v-lead'></b></label>"

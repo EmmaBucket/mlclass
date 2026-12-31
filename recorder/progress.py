@@ -19,6 +19,7 @@ import webbrowser
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from recorder import db as _db          # noqa: E402  (its connect() migrates the schema)
+from recorder.theme import ICONS, TOKENS  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(HERE, "reading.db")
@@ -72,10 +73,10 @@ def profile_time(conn, user_id):
     return totals
 
 
-def bar(value, vmax, color):
+def bar(value, vmax, unit=""):
     w = 0 if not vmax else max(1, round(100 * value / vmax))
-    return (f"<div class='bar'><i style='width:{w}%;background:{color}'></i>"
-            f"<span>{value:.0f}</span></div>")
+    return (f"<div class='bar'><div><i style='width:{w}%'></i></div>"
+            f"<span>{value:.0f}{unit}</span></div>")
 
 
 def build(user_id=1):
@@ -99,7 +100,7 @@ def build(user_id=1):
         f"<td>{s['device']}</td><td class='{'ok' if (s['calib'] or 999) < GOOD_CALIB else 'bad'}'>"
         f"{(s['calib'] or 0):.0f}px</td>"
         f"<td>{(s['dur'] or 0)/60:.1f} min</td>"
-        f"<td>{bar(s['wpm'] or 0, max_wpm, '#7a5c96')}</td>"
+        f"<td>{bar(s['wpm'] or 0, max_wpm)}</td>"
         f"<td>{(s['blink'] or 0):.0%}</td><td>{(s['offtext'] or 0):.0%}</td>"
         f"<td>{s['notes'] or ''}</td><td class='txt'>{s['text']}</td></tr>"
         for s in ss)
@@ -116,7 +117,7 @@ def build(user_id=1):
     pt = profile_time(conn, user_id)
     if pt:
         mx = max(pt.values())
-        prof_html = "".join(f"<tr><td><b>{k}</b></td><td>{bar(v/60, mx/60, '#2e7d32')} min</td></tr>"
+        prof_html = "".join(f"<tr><td><b>{k}</b></td><td>{bar(v/60, mx/60, ' min')}</td></tr>"
                             for k, v in sorted(pt.items(), key=lambda kv: -kv[1]))
     else:
         prof_html = ("<tr><td colspan=2><i>No reading-mode switches recorded yet. "
@@ -136,9 +137,9 @@ def build(user_id=1):
         WHERE s.user_id = ? AND e.kind IN ('ask_voice', 'ask_drift') GROUP BY 1, 2 ORDER BY 1, 3 DESC""",
         (user_id,)).fetchall()
     if asked:
-        name = {"voice": "offered to read along", "drift": "asked what the part was about"}
+        did = {"voice": "offered to read along", "drift": "asked what the part was about"}
         focus_html += "<p>When it did, the page " + "; ".join(
-            f"{name[k]} &rarr; <b>{a}</b> &times;{n}" for k, a, n in asked) + ".</p>"
+            f"{did[k]} &rarr; <b>{a}</b> &times;{n}" for k, a, n in asked) + ".</p>"
     if rec:
         focus_html += "<p>What you said back at section breaks (your own rating):</p>" + "".join(
             f"<div class='note'><b>{_html.escape(a or '')}</b><em>{_html.escape(p or '')} &middot; session {sid}</em></div>"
@@ -172,16 +173,20 @@ def build(user_id=1):
     notes = conn.execute("""
         SELECT n.session_id, n.quote, n.note FROM notes n JOIN sessions s USING(session_id)
         WHERE s.user_id = ? ORDER BY n.note_id DESC LIMIT 25""", (user_id,)).fetchall()
-    notes_html = "".join(f"<div class='note'><b>&ldquo;{q}&rdquo;</b>"
-                         f"<span>{nt or '<i>no note written</i>'}</span>"
-                         f"<em>session {sid}</em></div>" for sid, q, nt in notes) or \
-        "<i>Nothing marked yet. Press M while reading to mark a passage.</i>"
+    cards = [f"<div class='note'><b>&ldquo;{_html.escape(q or '')}&rdquo;</b>"
+                         f"<span>{_html.escape(nt or '')}</span>"
+                         f"<em>session {sid}</em></div>" for sid, q, nt in notes]
+    notes_html = "".join(cards[:4]) or ("<p class='caveat'>Nothing marked yet. Select any sentence "
+                                        "while you read to highlight it.</p>")
+    if len(cards) > 4:
+        notes_html += (f"<details class='more'><summary>Show {len(cards) - 4} more</summary>"
+                       + "".join(cards[4:]) + "</details>")
 
     from recorder import personalize
     pm = personalize.load(conn, user_id)
     if pm:
         pstate_html = (
-            f"<table><tr><td>learned from you</td><td>{bar(pm['weight_you']*100, 100, '#7a5c96')}%</td></tr>"
+            f"<table><tr><td>learned from you</td><td>{bar(pm['weight_you']*100, 100, '%')}</td></tr>"
             f"<tr><td>your words used</td><td>{pm['n_words']:,} from {pm['sessions']} well-calibrated sessions</td></tr>"
             f"<tr><td>your own effect of word length</td><td>{pm['own_coef']['word_len']:+.3f}</td></tr>"
             f"<tr><td>general model's word length</td><td>+0.557</td></tr></table>"
@@ -232,60 +237,80 @@ def build(user_id=1):
         f"Layout changes re-measured so far: {n_layout}.</p>")
 
     good = [s for s in ss if (s["calib"] or 999) < GOOD_CALIB]
-    html = f"""<!doctype html><html><head><meta charset="utf-8">
-<title>{name}'s reading account</title><style>
-body {{ font:15px/1.6 -apple-system,sans-serif; max-width:960px; margin:32px auto;
-        padding:0 20px; color:#1a1a1a; background:#faf8f4; }}
-h1 {{ font-size:26px; margin-bottom:2px; }} h2 {{ font-size:18px; margin-top:32px; }}
-.sub {{ color:#666; margin-top:0; }}
-table {{ border-collapse:collapse; width:100%; font-size:14px; }}
-th,td {{ text-align:left; padding:7px 8px; border-bottom:1px solid #e6e0d8; }}
-th {{ color:#666; font-weight:600; }}
-.bar {{ position:relative; background:#eee; border-radius:4px; height:16px; min-width:80px; }}
-.bar i {{ display:block; height:100%; border-radius:4px; }}
-.bar span {{ position:absolute; left:6px; top:0; font-size:11px; line-height:16px; color:#222; }}
-.ok {{ color:#2e7d32; }} .bad {{ color:#b03030; }}
-.txt {{ color:#777; font-size:12px; }}
-.note {{ border-left:3px solid #7a5c96; padding:6px 10px; margin:8px 0; background:#fff; }}
-.note b {{ display:block; }} .note em {{ color:#999; font-size:12px; }}
-.caveat {{ background:#fff6e0; border:1px solid #f0e0b0; padding:10px 14px; border-radius:8px; }}
-</style></head><body>
-<h1>{name}'s reading account</h1>
-<p class="sub">{len(ss)} sessions &middot; {sum((s['dur'] or 0) for s in ss)/60:.0f} minutes read
-&middot; {len(good)} with trustworthy calibration (&lt;{GOOD_CALIB}px)</p>
+    minutes = sum((s["dur"] or 0) for s in ss) / 60
+    who = _html.escape(name)
+    theme = prefs.get("theme")
+    attr = f' data-theme="{theme}"' if theme in ("light", "dark") else ""
+    html = f"""<!doctype html><html lang="en"{attr}><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{who}: my reading</title><link rel="icon" href="data:,"><style>
+{TOKENS}
+* {{ box-sizing:border-box; }}
+body {{ margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 var(--ui); }}
+main {{ max-width:860px; margin:0 auto; padding:16px 28px 80px; }}
+.home {{ display:inline-flex; align-items:center; gap:6px; min-height:40px; padding:0 14px 0 8px; margin-left:-8px;
+         border-radius:10px; color:inherit; text-decoration:none; font-weight:500; }}
+.home:hover {{ background:var(--sunken); }}
+h1 {{ font-size:38px; line-height:1.15; font-weight:600; letter-spacing:-.015em; margin:22px 0 6px; }}
+.sub {{ color:var(--ink-muted); font-size:18px; margin:0 0 8px; }}
+h2 {{ font-size:22px; font-weight:600; margin:46px 0 12px; }} h3 {{ font-size:17px; font-weight:600; margin:28px 0 8px; }}
+table {{ border-collapse:collapse; width:100%; font-size:15px; font-variant-numeric:tabular-nums; }}
+.wide {{ overflow-x:auto; }} .wide td, .wide th {{ white-space:nowrap; }}
+th, td {{ text-align:left; padding:10px 14px 10px 0; border-bottom:1px solid var(--line); vertical-align:middle; }}
+th {{ color:var(--ink-muted); font-weight:500; }}
+.bar {{ display:flex; align-items:center; gap:12px; min-width:150px; }}
+.bar div {{ flex:1; background:var(--sunken); border-radius:99px; height:10px; overflow:hidden; }}
+.bar i {{ display:block; height:100%; border-radius:99px; background:var(--accent); }}
+.bar span {{ min-width:52px; }}
+.ok {{ color:var(--ok); }} .bad {{ color:var(--danger); }} .txt {{ color:var(--ink-muted); font-size:14px; }}
+.note {{ padding:14px 0; border-bottom:1px solid var(--line); }}
+.note b {{ display:block; font-weight:500; }} .note span {{ display:block; color:var(--ink-muted); }}
+.note em {{ font-style:normal; color:var(--ink-muted); font-size:14px; }}
+.caveat {{ color:var(--ink-muted); font-size:15px; max-width:68ch; }}
+details {{ border-top:1px solid var(--line); }} details:last-of-type {{ border-bottom:1px solid var(--line); }}
+summary {{ cursor:pointer; font-size:18px; font-weight:500; padding:16px 0; }}
+details.more, details.more:last-of-type {{ border:0; }} details.more summary {{ font-size:16px; color:var(--accent); }}
+details > :last-child {{ margin-bottom:24px; }}
+:focus-visible {{ outline:3px solid var(--accent); outline-offset:2px; }}
+</style></head><body><main>
+<a class="home" href="__HOME__">{ICONS['back']} Home</a>
+<h1>{who}, here\u2019s your reading</h1>
+<p class="sub">{minutes:.0f} minutes over {len(ss)} sessions</p>
 
-<h2>How personalised your pages are</h2>
-{pstate_html}
+<h2>What you marked</h2>
+{notes_html}
 
-<h2>What adapts, and what you set yourself</h2>
-{adapt_html}
+<h2>What stuck</h2>
+{focus_html}
 
-<h2>Every session</h2>
-<table><tr><th>#</th><th>when</th><th>felt</th><th>screen</th><th>calib</th><th>length</th>
-<th>words/min</th><th>blink rate</th><th>off-text</th><th>notes</th><th>text</th></tr>
-{rows_html}</table>
+<h2>Where you spend your time</h2>
+<table>{prof_html}</table>
 
-<h2>Tired days vs rested days</h2>
+<h2>Behind the scenes</h2>
+<details><summary>How the pages adapt to you</summary>
+<div class="wide">{adapt_html.replace("<p class='caveat'>", "</div><p class='caveat'>", 1)}
+<h3>Which words get marked</h3>
+{pstate_html}</details>
+
+<details><summary>How you read in each layout</summary>
+<div class="wide">{perf_html.replace("<p class='caveat'>", "</div><p class='caveat'>", 1)}</details>
+
+<details><summary>Tired days and rested days</summary>
 <table><tr><th>felt</th><th>sessions</th><th>reading speed</th><th>blink rate</th>
 <th>eyes off the text</th></tr>{feel_html}</table>
 <p class="caveat">Read this as a hint, not a result: with a handful of sessions the
 differences are still well inside noise. It becomes real once each mood has
 several sessions on the same screen. Blink rate and off-text time do not depend on
 calibration, so they are comparable across all sessions; words/min needs good
-calibration to mean anything.</p>
+calibration to mean anything.</p></details>
 
-<h2>Which reading mode holds you longest</h2>
-<table>{prof_html}</table>
-
-<h2>How you read in each mode</h2>
-{perf_html}
-
-<h2>Attention and recall</h2>
-{focus_html}
-
-<h2>What you marked</h2>
-{notes_html}
-</body></html>"""
+<details><summary>Every session ({len(good)} of {len(ss)} tracked well enough to learn from)</summary>
+<div class="wide"><table><tr><th>#</th><th>when</th><th>felt</th><th>screen</th><th>error</th><th>length</th>
+<th>words/min</th><th>blinks</th><th>off text</th><th>notes</th><th>text</th></tr>
+{rows_html}</table></div></details>
+</main>
+<script>// opened as a plain file there is no home page to go back to
+if (location.protocol === "file:") document.querySelector(".home").remove();
+</script></body></html>"""
     with open(OUT, "w", encoding="utf-8") as fh:
         fh.write(html)
     return OUT

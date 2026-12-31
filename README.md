@@ -96,14 +96,22 @@ The camera, MediaPipe face mesh, and macOS display/camera enumeration (via PyObj
 Double-click **`Read.command`**, or:
 
 ```bash
-python app.py                # one window: read, profile, notes, model
+python app.py                # opens the home page in its own window
 ```
 
-One setup window: camera, screen, how you feel, calibration reuse, and what to read (a web page in the adaptive layout, the original page, or a local `.txt`/`.md`/`.html`). Tick **just read** to skip the camera entirely.
+Paste a link, choose a file, or pick up at the chapter you reached last time. Choose how the page should look (each layout is shown in its own type), switch **Follow my eyes** on or off, and press **Start reading**. Everything else is remembered. Press **Finish** on the page when you are done.
 
-Keys on the page: **M** highlight the sentence you're on · **1–4** tag it · **U** undo · **N** notes · **T** text settings · **F** / **Esc** focus mode · **⌘/Alt →** next chapter · **▶** read along.
+Keys on the page: **M** highlight the sentence you're on · **1–4** tag it · **U** undo · **N** notes · **T** text settings · **F** / **Esc** spotlight one paragraph · **⌘/Alt →** next chapter · **?** help.
 
-Afterwards: `python recorder/progress.py` opens your reading profile; study sheets are offered at the end of every session.
+**My reading** shows what you marked, what stuck and how the pages adapt to you. **My notes** writes your highlights out as printable study sheets.
+
+### Testing with other people
+
+1. Click the name at the top right and choose **Add a reader…**. A nickname or initials is enough. The box lists what the camera saves, so each person can be told before they agree.
+2. The three-minute **test passage** is already selected. It is an original text and looks the same for everyone, with no words marked: data from a page the model had already marked would teach it its own guesses.
+3. The dots are always done fresh for a test. The finish screen says whether the tracking passed its check, asks how hard the text felt, and offers **Next person**.
+
+Two cautions. The calibration error is measured on the same dots it was fitted to, so it is optimistic: in a simulation, very shaky eyes still scored 112 px and passed the 120 px limit. And if the data is for coursework or research, ask first whether your institution needs to approve collecting it.
 
 ## Data and privacy
 
@@ -123,7 +131,12 @@ This repository contains **code only**. The database, session screenshots, expor
 
 ```
 recorder/
-  record.py        capture loop, setup UI, calibration, page bridge
+  home.html        the home page (served by app.py to this computer only)
+  theme.py         colours, type and icons shared by every screen
+  record.py        capture loop, calibration, page bridge
+  screens.py       the camera check and the calibration dots
+  cameras.py       which cameras are connected right now
+  passages/        the test passage every tester reads
   adapt.py         builds the adaptive page (typography, modes, voice, notes, TeX → Unicode)
   features.py      iris → gaze, blink (EAR), lean-in, frown from MediaPipe landmarks
   calibrate.py     9-point polynomial gaze calibration
@@ -133,6 +146,7 @@ recorder/
   notes_pdf.py     printable study sheets (Chrome print-to-PDF)
   export_notes.py  Markdown export
   import_csv.py    migrates the early CSV recordings into the database
+app.py             the app: a small local server behind the home page
 diagnostics/       the analyses behind the lessons above (label-leak check, honest baseline,
                    personalisation test, granularity test, first validation on my own sessions)
 Notebooks/         the original coursework (MLP and LSTM on GECO)

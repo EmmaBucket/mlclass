@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en"__THEME__>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Adaptive Reading</title>
+<link rel="icon" href="data:,">
+<style>
+__TOKENS__
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+html, body { height:100%; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 var(--ui);
+       display:flex; flex-direction:column; }
+button, input, select { font:inherit; color:inherit; }
+button { cursor:pointer; }
+:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+.ic { flex:none; vertical-align:-3px; }
+
+/* ---- top line ---- */
+header { display:flex; align-items:center; gap:6px; padding:16px 36px; width:100%; max-width:1152px; margin:0 auto; }
+header .link:last-child { margin-right:-12px; }
+header strong { font-weight:600; margin-right:auto; color:var(--accent); }
+.link { border:0; background:none; min-height:40px; padding:0 12px; border-radius:10px; font-weight:500;
+        display:inline-flex; align-items:center; gap:7px; }
+.link:hover, header select:hover { background:var(--sunken); }
+header select { field-sizing:content; border:0; background:none; min-height:40px; padding:0 8px; border-radius:10px; font-weight:500; }
+
+/* ---- the page ---- */
+main { flex:1; min-height:0; overflow:auto; padding:12px 36px 40px; }
+.cols { max-width:1080px; margin:0 auto; display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);
+        gap:22px 64px; align-items:start; }
+.cols > div { display:flex; flex-direction:column; gap:28px; min-width:0; }
+h1 { grid-column:1/-1; font-size:clamp(30px,4.2vw,44px); line-height:1.15; font-weight:600;
+     letter-spacing:-.015em; margin:8px 0 4px; text-wrap:balance; }
+/* the read-along, said once: the voice's yellow passes over the question */
+h1 span { border-radius:6px; padding:0 .08em; margin:0 -.08em; animation:say .34s linear both; }
+@keyframes say { 0%,99% { background:var(--speak); color:var(--on-speak); } 100% { background:transparent; color:inherit; } }
+h2 { font-size:17px; font-weight:600; margin:0 0 10px; }
+
+/* what to read */
+.drop { display:flex; gap:8px; padding:6px; border:1.5px solid var(--line-strong); border-radius:14px;
+        background:var(--surface); }
+.drop:focus-within { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+.drop.over { border-style:dashed; border-color:var(--accent); background:var(--accent-soft); }
+.drop input[type=text] { flex:1; min-width:0; border:0; background:none; padding:0 10px; min-height:44px; outline:none; }
+.drop input::placeholder { color:var(--ink-muted); }
+.drop button { border:0; border-radius:10px; background:var(--sunken); padding:0 14px; min-height:44px;
+               display:inline-flex; align-items:center; gap:7px; font-weight:500; white-space:nowrap; }
+.drop button:hover { background:var(--line); }
+.err { color:var(--danger); margin:8px 4px 0; }
+.recent { list-style:none; margin:0; padding:0; }
+.recent label { display:grid; grid-template-columns:22px 1fr auto; gap:12px; align-items:center; padding:9px 10px;
+                border-radius:12px; cursor:pointer; }
+.recent li + li { border-top:1px solid var(--line); }
+.recent label:hover { background:var(--sunken); }
+.recent b { font-weight:500; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.recent div small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.recent small, .hint { color:var(--ink-muted); font-size:14px; }
+.recent div { min-width:0; }
+input[type=radio], input[type=checkbox] { accent-color:var(--accent); width:18px; height:18px; margin:0; }
+
+/* how it should look: each choice is set in its own type */
+.modes { display:grid; gap:10px; }
+.mode { position:relative; display:block; cursor:pointer; border:1.5px solid var(--line); border-radius:14px;
+        background:var(--surface); padding:12px 16px 14px; }
+.mode:hover { border-color:var(--line-strong); }
+.mode:has(:checked) { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+.mode:has(:focus-visible) { outline:3px solid var(--accent); outline-offset:2px; }
+.mode input { position:absolute; right:14px; top:14px; }
+.mode b { font-weight:600; } .mode small { color:var(--ink-muted); font-size:14px; margin-left:6px; }
+.mode p { margin:7px 0 0; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.mode mark { background:var(--accent-soft); color:inherit; border-radius:3px; letter-spacing:.06em; font-weight:600; }
+.mode i { font-style:normal; color:var(--ink-dim); }
+
+/* feelings + eye tracking */
+.chips { display:flex; flex-wrap:wrap; gap:8px; }
+.chips label { position:relative; cursor:pointer; }
+.chips input { position:absolute; opacity:0; inset:0; width:100%; height:100%; cursor:pointer; }
+.chips span { display:block; padding:8px 14px; border:1.5px solid var(--line); border-radius:999px; background:var(--surface); }
+.chips span:hover { border-color:var(--line-strong); }
+.chips :checked + span { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
+.chips :focus-visible + span { outline:3px solid var(--accent); outline-offset:2px; }
+.switch { display:flex; align-items:center; gap:14px; cursor:pointer; }
+.switch div { flex:1; } .switch b { font-weight:600; display:block; font-size:17px; }
+.switch input { appearance:none; width:46px; height:28px; border-radius:99px; background:var(--line-strong);
+                position:relative; cursor:pointer; flex:none; transition:background .15s; }
+.switch input::after { content:""; position:absolute; left:3px; top:3px; width:22px; height:22px; border-radius:50%;
+                       background:var(--surface); transition:transform .15s; }
+.switch input:checked { background:var(--accent); } .switch input:checked::after { transform:translateX(18px); }
+.fields { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:14px; }
+.fields label { font-size:14px; color:var(--ink-muted); }
+.fields select, .fields input[type=text] { display:block; width:100%; margin-top:4px; min-height:42px; padding:0 10px;
+        border:1.5px solid var(--line); border-radius:10px; background:var(--surface); color:var(--ink); font-size:16px; }
+.tick { display:flex; align-items:center; gap:10px; min-height:36px; }
+.fields .tick { grid-column:1/-1; font-size:16px; color:var(--ink); }
+details { margin:0; } summary { cursor:pointer; color:var(--ink-muted); width:max-content; padding:6px 0; }
+
+/* ---- always in reach ---- */
+footer { border-top:1px solid var(--line); background:var(--surface); padding:14px 36px; }
+footer > div { max-width:1080px; margin:0 auto; display:flex; align-items:center; gap:24px; }
+#summary { flex:1; min-width:0; }
+#summary b { display:block; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.go { border:0; border-radius:14px; background:var(--accent); color:var(--on-accent); font-weight:600; font-size:18px;
+      padding:0 30px; min-height:54px; white-space:nowrap; }
+.go:hover { filter:brightness(1.08); } .go:active { transform:translateY(1px); }
+.go:disabled { background:var(--line); color:var(--ink-muted); cursor:default; filter:none; }
+
+/* ---- while a session is open ---- */
+#busy { max-width:620px; margin:7vh auto 0; }
+#busy h1 { font-size:36px; }
+.steps { list-style:none; margin:26px 0; padding:0; }
+.steps li { display:flex; gap:14px; align-items:flex-start; padding:11px 0; color:var(--ink-muted); }
+.steps i { flex:none; width:24px; height:24px; border-radius:50%; border:2px solid var(--line-strong); display:grid; place-items:center; }
+.steps i svg { display:none; width:14px; height:14px; }
+.steps .now { color:var(--ink); font-weight:600; } .steps small { display:block; font-weight:400; font-size:15px; color:var(--ink-muted); }
+.steps li:not(.now) small { display:none; }
+.steps .now i { border-color:var(--accent); background:var(--speak); }
+.steps .done i { border-color:var(--ok); color:var(--ok); } .steps .done i svg { display:block; }
+
+/* ---- finished ---- */
+#done { max-width:620px; margin:9vh auto 0; } #done h1 { font-size:36px; margin-bottom:8px; } #done h2 { margin-top:34px; }
+.quality { display:flex; gap:12px; align-items:flex-start; margin:22px 0 0; padding:14px 16px; border-radius:14px; background:var(--sunken); }
+.quality.good .ic { color:var(--ok); }
+.row { display:flex; flex-wrap:wrap; align-items:center; gap:14px; margin-top:36px; }
+dialog { border:0; border-radius:18px; padding:28px 30px; width:min(480px,92vw); background:var(--surface); color:var(--ink); box-shadow:0 12px 40px rgba(0,0,0,.28); }
+dialog::backdrop { background:rgba(28,27,25,.45); }
+dialog h2 { font-size:22px; margin-bottom:16px; }
+dialog input[type=text] { display:block; width:100%; min-height:46px; margin:6px 0 4px; padding:0 12px; border:1.5px solid var(--line-strong); border-radius:10px; background:var(--bg); }
+dialog ul { padding-left:20px; margin:6px 0 16px; } dialog .tick { align-items:flex-start; padding:4px 0; } dialog .tick input { margin-top:3px; flex:none; }
+
+#toast { position:fixed; left:50%; bottom:104px; transform:translateX(-50%); background:var(--nudge-bg); color:var(--nudge-ink);
+         padding:12px 20px; border-radius:14px; max-width:min(620px,90vw); box-shadow:var(--shadow); }
+
+@media (max-width:820px) {
+  .cols { grid-template-columns:minmax(0,1fr); gap:30px; }
+  header, main, footer { padding-left:20px; padding-right:20px; }
+  header { flex-wrap:wrap; } header strong { flex-basis:100%; }
+}
+</style>
+</head>
+<body>
+<header>
+  <strong>Adaptive Reading</strong>
+  <button class="link" id="profile">My reading</button>
+  <button class="link" id="sheets">My notes</button>
+  <select id="reader" aria-label="Who is reading"></select>
+  <button class="link" id="theme" aria-label="Light or dark"></button>
+</header>
+
+<main>
+  <div class="cols" id="setup">
+    <h1 id="ask"></h1>
+    <div>
+      <section>
+        <div class="drop" id="drop">
+          <input type="text" id="url" placeholder="Paste a link to a chapter or article" aria-label="Link to read" autocomplete="off" spellcheck="false">
+          <button id="pick">__FILE__ Choose a file</button>
+          <input type="file" id="file" accept=".txt,.md,.html,.htm" hidden>
+        </div>
+        <p class="err" id="err" role="alert" hidden></p>
+      </section>
+      <section id="recents">
+        <h2 id="recenthead"></h2>
+        <ul class="recent" id="recent"></ul>
+      </section>
+      <section>
+        <h2>How do you feel right now?</h2>
+        <div class="chips" id="feel"></div>
+      </section>
+    </div>
+    <div>
+      <section id="testnote" hidden>
+        <h2>The test passage</h2>
+        <p style="margin:0">It takes about three minutes. Everyone reads the same words in the same plain layout, so readers can be compared and the model learns from reading it hasn’t influenced.</p>
+        <p class="hint">Keep the camera on. Sit so the light falls on your face, and follow the dots carefully: that decides whether the result can be used.</p>
+      </section>
+      <section id="looks">
+        <h2>How should the page look?</h2>
+        <div class="modes" id="modes"></div>
+      </section>
+      <section>
+        <label class="switch"><div><b>Follow my eyes</b><span class="hint" id="eyehint"></span></div>
+          <input type="checkbox" id="track" role="switch"></label>
+        <details id="camfields"><summary id="camline"></summary><div class="fields">
+          <label>Camera facing you<select id="camera"></select></label>
+          <label>Screen you’re on<input type="text" id="device" list="devices" autocomplete="off"><datalist id="devices"></datalist></label>
+          <label class="tick"><input type="checkbox" id="glasses"> I’m wearing glasses</label>
+          <label class="tick" id="reuserow"><input type="checkbox" id="reuse" checked> Skip the dots if I’ve done them on this screen</label>
+        </div></details>
+      </section>
+      <details id="more">
+        <summary>More options</summary>
+        <div class="fields">
+          <label>Chapters to get ready<select id="chapters"><option>1</option><option selected>3</option><option>5</option><option>10</option></select></label>
+          <label class="tick"><input type="checkbox" id="original"> Show the website’s own layout instead</label>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <div id="busy" hidden>
+    <h1 id="busytitle"></h1>
+    <ol class="steps" id="steps"></ol>
+    <p class="hint">You can leave this window open. It will be ready for the next chapter.</p>
+  </div>
+
+  <div id="done" hidden>
+    <h1 id="donetitle"></h1>
+    <div class="hint" id="doneline"></div>
+    <div class="quality" id="quality"></div>
+    <h2>How hard was that to read?</h2>
+    <div class="chips" id="hard"></div>
+    <div class="row"><button class="go" id="again">Read something else</button>
+      <button class="link" id="nextperson">Next person</button></div>
+  </div>
+</main>
+
+<dialog id="person"><form method="dialog" id="personform">
+  <h2>Add a reader</h2>
+  <label>Nickname or initials<input type="text" id="pname" maxlength="40" autocomplete="off" required></label>
+  <p class="hint">A full name isn’t needed.</p>
+  <p style="margin-bottom:0">If the camera is on, the app:</p>
+  <ul><li>follows where their eyes land on the page</li><li>saves numbers (eye position, blinks, brow movement), never video or photos of them</li>
+      <li>keeps everything on this computer</li></ul>
+  <label class="tick"><input type="checkbox" id="pok" required> <span>They’ve been told this and are happy to take part</span></label>
+  <div class="row" style="margin-top:20px"><button class="go" value="add">Add reader</button>
+    <button class="link" type="button" id="pcancel">Cancel</button></div>
+</form></dialog>
+
+<footer id="foot"><div>
+  <div id="summary" aria-live="polite"><b id="sumtitle"></b><span class="hint" id="sumline"></span></div>
+  <button class="go" id="go">Start reading</button>
+</div></footer>
+<div id="toast" role="status" hidden></div>
+
+<script>
+const KEY = __KEY__, ICONS = __ICONS__;
+let S = __STATE__;
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+let picked = null;                       // {url} or {file, title}: what Start will open
+
+async function post(path, body, raw){
+  const r = await fetch(path, {method:"POST", headers:{"X-Key":KEY, "Content-Type": raw ? "text/plain" : "application/json"},
+                               body: raw ? body : JSON.stringify(body || {})});
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(out.error || "Something went wrong. Please try again.");
+  return out;
+}
+let toastTimer;
+function toast(text, ms = 7000){
+  $("toast").textContent = text; $("toast").hidden = !text;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").hidden = true, ms);
+}
+function fail(text){ $("err").textContent = text || ""; $("err").hidden = !text; }
+
+// ---- the question, read along once ----
+"What are you reading today?".split(" ").forEach((w, i) => {
+  const s = el("span", {textContent:w}); s.style.animationDelay = (.25 + i * .34) + "s";
+  // before its turn a word must look plain, so the animation may not fill backwards
+  s.style.animationFillMode = "forwards";
+  $("ask").append(s, " ");
+});
+
+// ---- look ----
+const MODES = [["comfort", "Comfort", "big and open, hard words marked"],
+               ["focus", "Focus", "like a book, nothing marked"],
+               ["skim", "Skim", "opening sentences stand out"]];
+const BASE = {comfort:{size:22, lead:1.9, wsp:.16, font:'"Atkinson Hyperlegible",Verdana,sans-serif'},
+              focus:{size:19, lead:1.65, wsp:0, font:"Georgia,serif"},
+              skim:{size:19, lead:1.75, wsp:0, font:"-apple-system,system-ui,sans-serif"}};
+function specimen(mode, text){
+  const mine = Object.assign({}, BASE[mode], (S.prefs.typo || {})[mode]);
+  const p = el("p");
+  // her own size and spacing, scaled down to fit the card
+  p.style.cssText = `font:${mine.size * .76}px/${Math.min(mine.lead, 1.75)} ${mine.font};` +
+                    `letter-spacing:${mine.lsp || 0}em;word-spacing:${(mine.wsp || 0) + 2 * (mine.lsp || 0)}em`;
+  const sentences = text.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [text];
+  if (mode === "skim") p.append(sentences[0], el("i", {textContent:sentences.slice(1).join("")}));
+  else if (mode === "comfort"){
+    const words = text.split(" "), hard = words.slice(0, 22).reduce((a, b) => b.length > a.length ? b : a, "");
+    let used = false;
+    for (const w of words){ if (w === hard && !used){ p.append(el("mark", {textContent:w})); used = true; } else p.append(w); p.append(" "); }
+  } else p.append(text);
+  return p;
+}
+function drawModes(){
+  const text = (picked && picked.opening) || "Reading should feel easy. The page changes its shape to suit you, and remembers what you choose.";
+  $("modes").replaceChildren(...MODES.map(([id, name, what]) => {
+    const input = el("input", {type:"radio", name:"mode", value:id, checked:S.prefs.profile === id});
+    input.onchange = () => { S.prefs.profile = id; post("/prefs", {uid:S.uid, profile:id}).catch(() => {}); summarise(); };
+    return el("label", {className:"mode"}, input, el("b", {textContent:name}), el("small", {textContent:what}), specimen(id, text));
+  }));
+}
+
+// ---- choosing what to read ----
+function choose(item, from){
+  picked = item; fail("");
+  if (from !== "url") $("url").value = "";
+  if (from !== "recent") for (const r of document.querySelectorAll("[name=recent]")) r.checked = false;
+  const test = !!item.test;
+  $("looks").hidden = $("more").hidden = test; $("testnote").hidden = !test; $("reuserow").hidden = test;
+  drawModes(); summarise();
+}
+function drawRecent(){
+  $("recenthead").textContent = S.recent.length ? "Pick up where you left off" : "Start here";
+  const list = [...S.recent, S.test];
+  $("recent").replaceChildren(...list.map((r, i) => {
+    const input = el("input", {type:"radio", name:"recent", checked:i === 0});
+    input.onchange = () => choose(r, "recent");
+    return el("li", {}, el("label", {title:r.title}, input,
+      el("div", {}, el("b", {textContent:r.title}), el("small", {textContent:r.book})), el("small", {textContent:r.when})));
+  }));
+  choose(list[0], "recent");
+}
+$("url").oninput = () => {
+  const v = $("url").value.trim();
+  v ? choose({url:v, title:v.replace(/^https?:\/\/(www\.)?/, "")}, "url") : drawRecent();
+};
+$("url").onkeydown = e => { if (e.key === "Enter" && !$("go").disabled) $("go").click(); };
+async function takeFile(f){
+  if (!f) return;
+  if (!/\.(txt|md|html?)$/i.test(f.name)) return fail("That file type can’t be opened yet. Try a .txt, .md or .html file.");
+  try { choose(await post("/upload?name=" + encodeURIComponent(f.name), await f.text(), true), "file"); }
+  catch (e){ fail(e.message); }
+}
+$("pick").onclick = () => $("file").click();
+$("file").onchange = e => { takeFile(e.target.files[0]); e.target.value = ""; };
+for (const ev of ["dragover", "drop"]) document.addEventListener(ev, e => e.preventDefault());
+document.addEventListener("dragover", () => $("drop").classList.add("over"));
+document.addEventListener("dragleave", e => { if (!e.relatedTarget) $("drop").classList.remove("over"); });
+document.addEventListener("drop", e => { $("drop").classList.remove("over"); takeFile(e.dataTransfer.files[0]); });
+
+// ---- the rest of the form ----
+["Energized", "Rested", "Neutral", "Tired", "Fatigued"].forEach(f => {
+  const input = el("input", {type:"radio", name:"feel", value:f});
+  $("feel").append(el("label", {}, input, el("span", {textContent:f})));
+});
+function eyes(){
+  const on = $("track").checked;
+  $("camfields").hidden = !on; camLine();
+  $("eyehint").textContent = on ? "Notices when you drift. Video is never saved."
+                                : "Off. You still get the page, the voice and your notes.";
+  summarise();
+}
+function camLine(){
+  $("camline").textContent = [$("camera").value || "Choose the camera when it starts", $("device").value.trim() && "on " + $("device").value.trim(),
+                              $("glasses").checked && "with glasses"].filter(Boolean).join(", ");
+}
+for (const id of ["camera", "device", "glasses"]) $(id).addEventListener("input", camLine);
+$("track").onchange = eyes;
+function summarise(){
+  $("go").disabled = !picked;
+  $("sumtitle").textContent = picked ? picked.title : "Choose something to read";
+  const mode = (MODES.find(m => m[0] === S.prefs.profile) || MODES[0])[1];
+  $("sumline").textContent = picked && picked.test ? "About 3 minutes, " + ($("track").checked ? "following your eyes" : "camera off, so nothing to train on")
+    : picked ? [mode + " layout", S.prefs.wpm ? "voice at " + S.prefs.wpm + " words a minute" : null,
+    $("track").checked ? "following your eyes" : "camera off"].filter(Boolean).join(", ") : "Paste a link, choose a file, or drop one here.";
+}
+function drawTheme(){
+  const t = S.prefs.theme || "auto";
+  if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  $("theme").innerHTML = ICONS[t]; $("theme").title = {auto:"Colours follow your Mac", dark:"Dark", light:"Light"}[t];
+}
+$("theme").onclick = () => {
+  S.prefs.theme = {auto:"dark", dark:"light", light:"auto"}[S.prefs.theme || "auto"]; drawTheme();
+  post("/prefs", {uid:S.uid, theme:S.prefs.theme}).catch(() => {}); toast($("theme").title, 1800);
+};
+function drawReader(){
+  $("reader").replaceChildren(...S.readers.map(r => el("option", {value:r.uid, textContent:r.name, selected:r.uid === S.uid})),
+                              el("option", {value:"new", textContent:"Add a reader…"}));
+}
+async function switchReader(body){
+  try { S = await post("/reader", body); draw(); } catch (err){ toast(err.message); drawReader(); }
+}
+function addPerson(){ $("personform").reset(); $("person").showModal(); $("pname").focus(); }
+$("reader").onchange = e => e.target.value === "new" ? addPerson() : switchReader({uid:+e.target.value});
+$("pcancel").onclick = () => $("person").close();
+$("person").onclose = () => {
+  const name = $("pname").value.trim();
+  if ($("person").returnValue === "add" && name) switchReader({name}); else drawReader();
+  $("person").returnValue = "";
+};
+function drawCameras(list){
+  const want = S.camera;
+  $("camera").replaceChildren(...list.map(n => el("option", {textContent:n, selected:n === want})),
+                              el("option", {value:"", textContent:"Let me look and choose"}));
+  camLine();
+}
+function draw(){
+  drawTheme(); drawReader(); drawRecent();
+  $("device").value = S.devices[0] || ""; $("devices").replaceChildren(...S.devices.map(d => el("option", {value:d})));
+  $("glasses").checked = S.glasses; $("track").checked = S.track; drawCameras([]); eyes(); show(S.run);
+  fetch("/cameras?k=" + KEY).then(r => r.json()).then(drawCameras).catch(() => {});
+}
+
+// ---- start, and what is happening ----
+$("go").onclick = async () => {
+  fail(""); $("go").disabled = true;
+  const track = $("track").checked;
+  try {
+    await post("/start", {uid:S.uid, test:!!picked.test, url:picked.url || null, file:picked.file || null, original:$("original").checked,
+      no_camera:!track, camera:$("camera").value || null, device:$("device").value.trim(), glasses:$("glasses").checked,
+      reuse:$("reuse").checked, chapters:+$("chapters").value,
+      feeling:(document.querySelector("[name=feel]:checked") || {}).value || null});
+  } catch (e){ fail(e.message); $("go").disabled = false; $("err").scrollIntoView({block:"center"}); }
+};
+const STEPS = {
+  text:["Getting your chapter ready", "Fetching the text and fitting it to you."],
+  camera:["Checking the camera", "Look at the camera window and do what it says. Then press Space."],
+  dots:["Following the dots", "Look at each dot and press Space."],
+  reading:["Reading", "It’s open in its own window. Press Finish there when you’re done."],
+  saving:["Saving", "Your notes and progress are being written down."]};
+function show(run){
+  S.run = run;
+  $("setup").hidden = $("foot").hidden = !!run.phase; $("busy").hidden = !run.phase; $("done").hidden = true;
+  if (!run.phase) return;
+  const order = Object.keys(STEPS).filter(k => run.track || (k !== "camera" && k !== "dots")), at = order.indexOf(run.phase);
+  $("busytitle").textContent = run.title;
+  $("steps").replaceChildren(...order.map((k, i) => {
+    const dot = el("i"); dot.innerHTML = ICONS.check;
+    return el("li", {className: i < at ? "done" : i === at ? "now" : ""}, dot,
+              el("div", {textContent:STEPS[k][0]}, el("small", {textContent:STEPS[k][1]})));
+  }));
+}
+function finish(r){
+  $("setup").hidden = $("foot").hidden = true; $("done").hidden = false;
+  const min = Math.round(r.seconds / 60), notes = r.notes ? (r.notes === 1 ? "1 note" : r.notes + " notes") + " saved. " : "";
+  $("donetitle").textContent = r.test ? "Thank you, that’s the test done" : min < 1 ? "Saved" : min === 1 ? "A minute of reading, saved" : min + " minutes of reading, saved";
+  $("doneline").textContent = notes + (r.notes ? "“My notes” turns them into a page you can print." : "");
+  // when testing, the next thing is usually the next person
+  $("nextperson").className = r.test ? "go" : "link"; $("again").className = r.test ? "link" : "go";
+  $("nextperson").style.order = r.test ? -1 : 0;
+  const q = $("quality"); q.hidden = !r.tracking; q.className = "quality " + (r.tracking || "");
+  q.innerHTML = r.tracking === "good" ? ICONS.check : ICONS.help;
+  q.append(el("span", {textContent: r.tracking === "good" ? "The eye tracking passed its check, so this reading can be used for training."
+    : "The eye tracking didn’t pass its check, so this reading won’t be used for training. More light on the face and sitting a little closer usually helps."}));
+  $("hard").replaceChildren(...["Very easy", "Easy", "In between", "Hard", "Very hard"].map((t, i) => {
+    const input = el("input", {type:"radio", name:"hard"});
+    input.onchange = () => post("/rate", {sid:r.sid, value:i + 1}).catch(e => toast(e.message));
+    return el("label", {}, input, el("span", {textContent:t}));
+  }));
+}
+$("again").onclick = () => { $("done").hidden = true; $("setup").hidden = $("foot").hidden = false; };
+$("nextperson").onclick = () => { $("again").click(); addPerson(); };
+const live = new EventSource("/events?k=" + KEY);
+live.onmessage = async e => {
+  const m = JSON.parse(e.data), was = S.run.phase;
+  if (was && !m.phase){                      // a session just ended: refresh what we show
+    S = await fetch("/state?k=" + KEY).then(r => r.json()); draw();
+    if (m.problem) fail(m.problem); else if (m.saved) finish(m.saved); else toast("Nothing was recorded.");
+  } else show(m);
+};
+live.onerror = () => { if (live.readyState === 2) toast("The app has closed. Start it again to keep reading.", 1e9); };
+
+async function tool(btn, path, busy){
+  btn.disabled = true; toast(busy, 60000);
+  try { const r = await post(path, {uid:S.uid}); if (r.go) location.href = r.go; else toast(r.message); }
+  catch (e){ toast(e.message); }
+  btn.disabled = false;
+}
+$("profile").onclick = e => tool(e.currentTarget, "/profile", "Opening your reading…");
+$("sheets").onclick = e => tool(e.currentTarget, "/sheets", "Writing out your notes…");
+draw();
+</script>
+</body>
+</html>
