@@ -491,6 +491,13 @@ def line_height(prefs):
     return own.get("size", 22) * own.get("lead", 2.0)
 
 
+def text_width(prefs):
+    """Pixels from the left to the right end of the text on this reader's page, roughly:
+    a letter is about .55 of the text size wide."""
+    own = ((prefs or {}).get("typo") or {}).get("comfort") or {}
+    return own.get("measure", 62) * own.get("size", 22) * .55
+
+
 # ------------------------------------------------------------------- reading material
 def measured_wpm(conn, uid, default=135):
     """The reader's own pace: distinct words visited per minute, averaged over
@@ -871,19 +878,15 @@ def pick_text():
 
 
 # ------------------------------------------------------------------- browser
-def open_text(url):
-    """Open the page in Chrome and map its words.
-
-    Selenium's own driver manager resolves chromedriver from a local cache, so
-    there is no network round-trip on every launch (webdriver_manager cost
-    ~1.3 s per start and failed offline). And instead of a fixed 3 s sleep we
-    wait until the page is actually ready -- usually well under a second."""
+def open_window(url, theme="light"):
+    """Chrome, in a window of its own that fills the screen. The dot is shown here first, and
+    then the text, so nothing jumps between the two."""
     from selenium import webdriver
 
     options = webdriver.ChromeOptions()
     options.add_argument("--start-maximized")
     if ".adaptive.html" in url:              # our own page: a plain window, nothing but the text
-        options.add_argument("--app=" + url)
+        options.add_argument("--app=data:text/html,<body bgcolor=%23" + ("1C1B19" if theme == "dark" else "FBF7F0") + ">")
         options.add_experimental_option("excludeSwitches", ["enable-automation"])
     try:
         driver = webdriver.Chrome(options=options)
@@ -891,12 +894,22 @@ def open_text(url):
         from selenium.webdriver.chrome.service import Service
         from webdriver_manager.chrome import ChromeDriverManager
         driver = webdriver.Chrome(service=Service(ChromeDriverManager().install()), options=options)
-    is_ours = ".adaptive.html" in url
-    if is_ours:                          # a plain window opens small: use the whole screen
+    if ".adaptive.html" in url:              # a plain window opens small: use the whole screen
         try:
             driver.set_window_rect(0, 0, *pyautogui.size())
         except Exception:
             pass
+    return driver
+
+
+def open_text(driver, url):
+    """Open the page in that window and map its words.
+
+    Selenium's own driver manager resolves chromedriver from a local cache, so
+    there is no network round-trip on every launch (webdriver_manager cost
+    ~1.3 s per start and failed offline). And instead of a fixed 3 s sleep we
+    wait until the page is actually ready -- usually well under a second."""
+    is_ours = ".adaptive.html" in url
     driver.get(url)
     deadline = time.monotonic() + (8 if is_ours else 3)
     while time.monotonic() < deadline:
@@ -914,7 +927,7 @@ def open_text(url):
     word_map = read_word_map(driver)
     rect = driver.get_window_rect()
     header = rect["height"] - driver.execute_script("return window.innerHeight;")
-    return driver, word_map, rect["x"], rect["y"] + header
+    return word_map, rect["x"], rect["y"] + header
 
 
 SCROLLER_JS = """
@@ -1021,7 +1034,7 @@ class WordIndex:
 
 
 # ---------------------------------------------------------------------- main
-RECORDER_VERSION = "v33: the dot moves at the speed of the eye, and the nod of the head is not trusted"
+RECORDER_VERSION = "v34: a dot that glides at the pace you pick, and a voice that reads on without gaps"
 
 
 def main():
@@ -1078,6 +1091,7 @@ def main():
 
     if cfg.get("no_camera"):
         cap = face_mesh = mapping = err = eyes_done = None
+        browser = open_window(url)
         calib_note = "reading-only session (no eye tracking)"
         print("reading-only: no camera, no calibration")
     else:
@@ -1133,15 +1147,22 @@ def main():
             earlier = None
         theme = screens.theme_for((resolve_text.prefs or {}).get("theme"))   # same background as the page
         tell_home("phase", "dots")
-        eyes_done = dots.run(cap, face_mesh, screen_w, screen_h, theme, earlier,
-                             line_height(resolve_text.prefs), cfg["glasses"], display_info()[0])
+        browser = open_window(url, theme)
+        try:
+            eyes_done = dots.run(cap, face_mesh, browser, theme, earlier, line_height(resolve_text.prefs),
+                                 text_width(resolve_text.prefs), cfg["glasses"], display_info()[0], screen_w,
+                                 int(db.get_setting(conn, f"dot_speed_{uid}", dots.USUAL)))
+        except BaseException:
+            browser.quit(); cap.release()                 # never leave an empty window behind
+            raise
         if eyes_done is None:
-            print("stopped before reading"); cap.release(); return
+            print("stopped before reading"); browser.quit(); cap.release(); return
+        db.set_setting(conn, f"dot_speed_{uid}", eyes_done["step"])
         mapping, err = eyes_done["mapping"], eyes_done["err"]
         if eyes_done["how"] == "quick check":
             calib_note = f"calibration reused from session {prev[0]} ({prev[3][:10]}), moved to today's seat"
 
-    browser, word_map, off_x, off_y = open_text(url)
+    word_map, off_x, off_y = open_text(browser, url)
 
     mm_w, mm_h = display_info()
     sid = db.start_session(conn, uid, text_source=text_name, screen_w=screen_w,

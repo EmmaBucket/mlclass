@@ -528,7 +528,13 @@ body.focusing #text p.here, body.focusing #text pre.here { opacity:1; }
          font:14px var(--ui); box-shadow:0 4px 16px rgba(0,0,0,.25); }
 
 /* karaoke */
-.speaking { background:var(--speak); color:var(--on-speak); border-radius:3px; }
+/* One soft mark that glides from word to word. Before, every word switched to dark on
+   bright yellow and back, three times a second: that is a flicker, not a guide. */
+#voicemark { position:absolute; left:0; top:0; z-index:-1; pointer-events:none; opacity:0; border-radius:6px 6px 2px 2px;
+             background:color-mix(in srgb, var(--speak) 32%, transparent); border-bottom:3px solid var(--speak);
+             transition:transform .15s ease-out, width .15s ease-out, opacity .2s; will-change:transform; }
+#voicemark.on { opacity:1; }
+#voicemark.jump { transition:none; }
 body.skim .speaking { opacity:1 !important; }
 
 /* highlights -- scoped under #text so they win the cascade (see git history:
@@ -539,7 +545,7 @@ body.skim .speaking { opacity:1 !important; }
 #text .marked.tag-definition { background:var(--hl-definition); box-shadow:0 1px 0 var(--hl-definition-edge); }
 #text .marked.tag-important { background:var(--hl-important); box-shadow:0 1px 0 var(--hl-important-edge); }
 #text .marked.tag-todo { background:var(--hl-todo); box-shadow:0 1px 0 var(--hl-todo-edge); }
-#text .marked.speaking { background:var(--speak); color:var(--on-speak); box-shadow:0 1px 0 var(--hl-important-edge); }
+#text .marked.speaking, #text .codeword.speaking { background:transparent; }
 
 /* ---- side panels (notes, text settings) ---- */
 #notes, #textpanel { position:fixed; right:0; top:52px; bottom:0; width:300px; background:var(--surface);
@@ -1253,12 +1259,12 @@ window.setAttention = function(level){
             ["take me back a bit", "went back", () => startFrom(Math.max(0, tts.par - 1))]]);
 };
 let nudgeTimer = null;
-function nudge(msg){
+function nudge(msg, ms){
   let el = document.querySelector(".nudge");
   if (!el){ el = document.createElement("div"); el.className = "nudge"; document.body.appendChild(el); }
   el.textContent = msg;
   clearTimeout(nudgeTimer);
-  nudgeTimer = setTimeout(() => el.remove(), 3200);
+  nudgeTimer = setTimeout(() => el.remove(), ms || 3200);
 }
 // Say it back: one card per ~700 words. Spoken, not typed. Learners with dyslexia
 // did worse than their peers when they had to TYPE answers from memory -- mostly
@@ -1584,6 +1590,7 @@ function haltEngine(){
   tts.gen += 1;
   clearTimeout(tts.timer);
   dropHold();
+  tts.ahead = -1;
   speechSynthesis.cancel();
   if (!tts.paused) speechSynthesis.resume();
 }
@@ -1626,7 +1633,21 @@ function publishSpoken(span){
   });
 }
 
-function clearHi(){ for (const s of document.querySelectorAll(".speaking")) s.classList.remove("speaking"); }
+const unsay = () => { for (const s of document.querySelectorAll(".speaking")) s.classList.remove("speaking"); };
+function clearHi(){ unsay(); if (voiceMark) voiceMark.classList.remove("on"); }
+let voiceMark = null, markAt = null;
+function markWord(span, still){                 // the mark glides along the line, and appears at the start of the next
+  if (!voiceMark){ voiceMark = document.createElement("div"); voiceMark.id = "voicemark"; document.body.appendChild(voiceMark);
+    new ResizeObserver(() => { const s = document.querySelector("#text .speaking"); if (s && tts.on) markWord(s, true); }).observe(document.getElementById("text")); }
+  const r = span.getClientRects()[0]; if (!r) return;
+  const x = r.left + window.scrollX - 4, y = r.top + window.scrollY - 1, on = voiceMark.classList.contains("on");
+  const jump = still || !on || !markAt || Math.abs(y - markAt) > r.height * .5;
+  if (jump){ voiceMark.classList.add("jump"); if (!still) voiceMark.classList.remove("on"); }
+  voiceMark.style.width = r.width + 8 + "px"; voiceMark.style.height = r.height + 1 + "px";
+  voiceMark.style.transform = `translate(${x}px,${y}px)`; markAt = y;
+  if (jump){ voiceMark.getBoundingClientRect(); voiceMark.classList.remove("jump"); }
+  voiceMark.classList.add("on");
+}
 function stopTTS(){ tts.on = false; haltEngine(); clearHi(); publish(); }
 // resume from the word she was on, in the paragraph she was in -- unless she has
 // scrolled somewhere else entirely, in which case start from what she is looking at
@@ -1651,6 +1672,8 @@ function resumeTTS(){
   // she gets silence under a lit stop button.
   tts.paused = false; window.__ttsPaused = false;
   haltEngine(); tts.on = true; publish(); speakPar(i, w);
+  if (voices().length && !voices().some(natural) && !sessionStorage.getItem("basicvoice")){       // once per reading
+    sessionStorage.setItem("basicvoice", "1"); nudge("This is a basic voice. Aa shows how to get a smoother one, free.", 6000); }
 }
 function restartHere(){          // voice or speed changed mid-sentence
   if (!tts.on) return;
@@ -1672,8 +1695,13 @@ function startFrom(i){
 // macOS ships several voice tiers. The default is the flat robotic one; the
 // Siri / Premium / Enhanced voices are markedly more human. Pick the best
 // available once, and let the reader change it.
+// macOS also lists joke voices (Bubbles, Bad News, Zarvox): nobody studies with those.
+const JOKES = /^(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox)(?![a-z])/i;
+const voices = () => speechSynthesis.getVoices().filter(v => v.lang.startsWith("en") && !JOKES.test(v.name));
+const natural = v => /siri|premium|enhanced|natural|neural/i.test(v.name);
+const plain = v => v.name.replace(/ \(.*\)/, "") + (/UK|Kingdom/.test(v.name) ? " (UK)" : "");
 function bestVoice(){
-  const vs = speechSynthesis.getVoices().filter(v => v.lang.startsWith("en"));
+  const vs = voices();
   if (!vs.length) return null;
   const saved = pref("voice", null);
   if (saved) { const hit = vs.find(v => v.name === saved); if (hit) return hit; }
@@ -1684,15 +1712,20 @@ function bestVoice(){
 }
 function fillVoiceMenu(){
   const sel = document.getElementById("voice");
-  const vs = speechSynthesis.getVoices().filter(v => v.lang.startsWith("en"));
+  const best = bestVoice(), first = v => (best && v.name === best.name ? 2 : 0) + natural(v);
+  const vs = voices().sort((a, b) => first(b) - first(a));
   if (!vs.length || sel.options.length) return;
-  const best = bestVoice();
   for (const v of vs){
     const o = document.createElement("option");
-    o.value = v.name; o.textContent = v.name.replace(/ \(.*\)/, "");
+    o.value = v.name; o.textContent = plain(v) + (natural(v) ? " \u2013 natural" : "");
     if (best && v.name === best.name) o.selected = true;
     sel.appendChild(o);
   }
+  const say = document.getElementById("voicenote"), saved = pref("voice", null), gone = saved && !vs.some(v => v.name === saved);
+  say.textContent = (gone ? saved + " isn\u2019t on this Mac, so " + plain(best) + " reads instead. " : "")
+    + (vs.some(natural) ? "" : "Only basic voices are installed. For a natural one (free): System Settings, Accessibility, "
+       + "Read & Speak, System voice, Manage Voices, English, then Zoe or Ava with \u201cPremium\u201d. It is used from your next reading.");
+  say.hidden = !say.textContent;
 }
 speechSynthesis.onvoiceschanged = fillVoiceMenu;
 
@@ -1712,25 +1745,42 @@ document.addEventListener("keydown", (e) => {
 
 // The page used to glide on almost every word to hold the voice mid-screen. Text
 // that never stands still is hard to hold on to, and it hid up/down eye movement
-// from the camera. Now it stands still for several lines, then moves once.
+// from the camera. Then it jumped nearly half a screen at once, and the reader lost the
+// voice. Now it stands still for a few lines, and when the voice starts a new one low on
+// the screen, it rolls up slowly with the mark on the word all the way.
+let rolling = 0;
 function keepInView(span){
   const r = span.getBoundingClientRect(), h = window.innerHeight;
-  if (r.top > h * .22 && r.bottom < h * .66) return;
-  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  window.scrollBy({top: r.top - h * .28, behavior: still ? "auto" : "smooth"});
+  if (rolling || (r.top > h * .14 && r.bottom < h * .6)) return;
+  const by = r.top - h * .34, from = window.scrollY, t0 = performance.now();
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches){ window.scrollBy({top: by, behavior: "instant"}); return; }
+  const ms = Math.min(1600, 700 + Math.abs(by) * 1.6), me = rolling = t0;
+  const step = (now) => {
+    if (rolling !== me) return;                    // the reader scrolled: theirs wins
+    const u = Math.min(1, Math.max(0, (now - t0) / ms));
+    window.scrollTo({top: from + by * (1 - Math.cos(Math.PI * u)) / 2, behavior: "instant"});
+    if (u < 1) requestAnimationFrame(step); else rolling = 0;
+  };
+  requestAnimationFrame(step);
 }
+for (const e of ["wheel", "touchstart", "mousedown", "keydown"]) document.addEventListener(e, () => { rolling = 0; }, {passive: true});
+// The next paragraph is handed over while this one is still being read, so the voice goes on
+// after a breath, as between two sentences. Waiting for the end first left a silence of more
+// than a second, with a natural voice even longer.
 function speakPar(i, startWord){
   const pars = paragraphs();
-  const myGen = tts.gen;
   if (!tts.on || i >= pars.length) {
     // finished the chapter while reading aloud -> roll straight into the next
     if (tts.on && i >= pars.length && document.getElementById("next")) { if (!offerGaps()) goNext(); return; }
     stopTTS(); return;
   }
-  tts.par = i;
+  tts.par = i; tts.word = startWord || 0; tts.ahead = -1;
+  speechSynthesis.speak(sayPar(i, startWord));
+}
+function sayPar(i, startWord){
+  const pars = paragraphs(), myGen = tts.gen;
   const all = [...pars[i].querySelectorAll("span[data-w]")];
   const from = Math.max(0, Math.min(startWord || 0, Math.max(all.length - 1, 0)));
-  tts.word = from;
   const spans = all.slice(from);
   // Speak one SENTENCE at a time. A whole paragraph in one utterance makes the
   // synthesiser run out of breath and flatten its intonation; sentence-sized
@@ -1745,12 +1795,19 @@ function speakPar(i, startWord){
   u.rate = tts.wpm / 180;                        // rate 1.0 ~ 180 wpm
   u.pitch = 1.0;
   u.volume = 1.0;
+  const card = () => { const c = pars[i].nextElementSibling;
+    return c && c.classList.contains("recall") && !c.dataset.answered && prefOn("questions") ? c : null; };
+  u.onstart = () => {
+    if (myGen !== tts.gen || !tts.on) return;
+    tts.par = i; tts.word = from;
+    if (i + 1 < pars.length && !card() && tts.ahead <= i){ tts.ahead = i + 1; speechSynthesis.speak(sayPar(i + 1, 0)); }
+  };
   u.onboundary = (e) => {
     if (myGen !== tts.gen) return;                 // a stale utterance talking
     if (e.name && e.name !== "word") return;
     let k = starts.findIndex(st => st > e.charIndex) - 1;
     if (k < -1+1 && starts[starts.length-1] <= e.charIndex) k = starts.length-1;
-    if (k >= 0) { clearHi(); tts.word = from + k; spans[k].classList.add("speaking");
+    if (k >= 0) { unsay(); tts.par = i; tts.word = from + k; spans[k].classList.add("speaking"); markWord(spans[k]);
                   if (document.body.classList.contains("focusing")){
                     for (const el of document.querySelectorAll(".here")) el.classList.remove("here");
                     pars[i].classList.add("here");     // spotlight follows the voice
@@ -1758,23 +1815,14 @@ function speakPar(i, startWord){
                   keepInView(spans[k]);
                   publishSpoken(spans[k]); }
   };
-  // a short breath between paragraphs: continuous speech with no pauses is a
-  // big part of what makes synthetic reading feel relentless
-  // pause length follows the punctuation the paragraph ends on
-  const tail = text.trim().slice(-1);
-  const gap = tail === "." || tail === "!" || tail === "?" ? 480 :
-              tail === ":" || tail === ";" ? 340 : 260;
   u.onend = () => {
-    if (myGen !== tts.gen || !tts.on) return;      // cancelled: do NOT queue more
+    if (myGen !== tts.gen || !tts.on || tts.ahead > i) return;      // cancelled, or the next one is already on its way
     tts.timer = setTimeout(() => {
       if (myGen !== tts.gen || !tts.on || tts.paused) return;
-      const card = pars[i].nextElementSibling;
-      if (card && card.classList.contains("recall") && !card.dataset.answered && prefOn("questions"))
-        holdForRecall(card, i + 1);
-      else speakPar(i + 1, 0);
-    }, gap);
+      if (card()) holdForRecall(card(), i + 1); else speakPar(i + 1, 0);
+    }, 150);
   };
-  speechSynthesis.speak(u);
+  return u;
 }
 """
 
@@ -2066,6 +2114,7 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
                  "<label><input type='checkbox' id='c-rewards'> Show my progress and my treat</label>"
                  "<label>Voice</label><select id='voice' title='voice'></select> "
                  "<button id='vtest' class='ctl' title='hear this voice'>&#9835; test</button>"
+                 "<p class='meta' id='voicenote' hidden></p>"
                  "<p class='meta'>These settings are yours: they are saved per reading mode, "
                  "restored next time, and every change is recorded so your profile can show "
                  "what you actually keep.</p></div></body></html>")

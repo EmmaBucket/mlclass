@@ -199,7 +199,7 @@ dialog ul { padding-left:20px; margin:6px 0 16px; } dialog .tick { align-items:f
           <label>Camera facing you<select id="camera"></select></label>
           <label>Screen you’re on<input type="text" id="device" list="devices" autocomplete="off"><datalist id="devices"></datalist></label>
           <label class="tick"><input type="checkbox" id="glasses"> I’m wearing glasses</label>
-          <label class="tick" id="reuserow"><input type="checkbox" id="reuse" checked> Only a 10-second eye check if I’ve done the dots on this screen</label>
+          <label class="tick" id="reuserow"><input type="checkbox" id="reuse" checked> Only a 20-second eye check if I’ve done the dots on this screen</label>
         </div></details>
       </section>
       <details id="more">
@@ -427,7 +427,7 @@ $("go").onclick = async () => {
 const STEPS = {
   text:["Getting your chapter ready", "Fetching the text and fitting it to you."],
   camera:["Checking the camera", "Look at the camera window and do what it says. Then press Space."],
-  dots:["Following the dot", "Press Space, then follow the dot with your eyes. It moves like reading."],
+  dots:["Following the dot", "Pick a speed that feels easy, press Space, and follow the dot with your eyes."],
   reading:["Reading", "It’s open in its own window. Press Finish there when you’re done."],
   saving:["Saving", "Your notes and progress are being written down."]};
 function show(run){

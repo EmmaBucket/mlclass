@@ -10,8 +10,8 @@ landed off-screen.
 
 Instead: show the reader where to look, record what their eyes do, and fit a small
 mapping FOR THIS READER, THIS SITTING. The first version used nine still dots
-(`fit`, kept for the sessions that have them). Since v32 a dot moves along six lines
-and is followed (`fit_follow`). The mapping is stored with the session.
+(`fit`, kept for the sessions that have them). Since v32 a dot moves along
+lines and is followed (`fit_follow`). The mapping is stored with the session.
 """
 import numpy as np
 
@@ -70,20 +70,21 @@ def fit_plain(norm_xy, screen_xy):
 # Nine dots gave nine measurements, and one glance away spoiled a ninth of them. A dot
 # that MOVES gives hundreds, and shows by itself whether it was followed: eyes that
 # follow move the way it moves (pursuit calibration, Pfeuffer et al. 2013). It travels
-# along lines from left to right, because that is what the eyes will do next.
+# along lines, because that is what the eyes will do next.
 #
-# Which numbers say "up" or "down" best differs per face, glasses and camera height. So
-# several sets are tried, and the one that predicts LINES IT HAS NOT SEEN wins.
+# Four numbers are read from the eyes: where the iris sits between the corners (side, drop),
+# how far the lids are open (the upper one sinks with the gaze), and how far the head is turned.
+# Until v33 several sets were tried and the one that did best on lines left out was taken.
+# With a handful of lines that choice is a coin toss: on both real calibrations so far it
+# passed over this full set, which was best on the dots it had not seen (31 December 2026:
+# up and down 47 px off instead of 89, and 119 instead of 173). In 17 minutes of real reading
+# the turn put the eyes inside the text column 85% of the time, without it 58%.
 #
 # How far the head NODS is recorded but may not be used. While following the dot the head
 # sinks a little with every line, so the nod looks like the best clue of all; while reading
-# it does not. On the first real reading (31 December 2026) it made up and down 226 px off
-# instead of 89, on dots it had not seen. The head's TURN does help, for left and right.
-SETS = {"lids": ("norm_x", "norm_y"),
-        "corners": ("iris_side", "iris_drop"),
-        "corners + opening": ("iris_side", "iris_drop", "lid_gap"),
-        "corners + opening + turn": ("iris_side", "iris_drop", "lid_gap", "head_turn")}
-USED = sorted({k for s in SETS.values() for k in s} | {"head_nod"})
+# it does not. On the first real reading it made up and down 226 px off instead of 89.
+EYES = ("iris_side", "iris_drop", "lid_gap", "head_turn")
+USED = sorted({*EYES, "head_nod", "norm_x", "norm_y"})       # what is kept, to test better methods on later
 FOLLOWED = 0.8                       # how alike eye and dot must move for a line to count
 ACROSS_MS, DOWN_MS = 250, 900        # reading jumps across often, but stays on a line for seconds
 
@@ -120,10 +121,15 @@ def followed(side, x):
 
 
 def _late(t, F, x, line):
-    """How many ms the eye picture runs behind the dot (eye, camera and screen together)."""
+    """How many ms the eye picture runs behind the dot (eye, camera and screen together). The
+    dot goes to and fro: with the wrong lag the way there and the way back lie apart, so the
+    lines are judged together, each two neighbours as a pair."""
+    side, ks = np.asarray(F["iris_side"]), np.unique(line)
+
     def match(lag):
-        return np.mean([followed(np.asarray(F["iris_side"])[line == k], np.interp(t[line == k] - lag, t[line == k], x[line == k]))
-                        for k in np.unique(line)])
+        was = {k: np.interp(t[line == k] - lag, t[line == k], x[line == k]) for k in ks}
+        return np.mean([followed(np.concatenate([side[line == k] for k in p]), np.concatenate([was[k] for k in p]))
+                        for p in (list(zip(ks, ks[1:])) or [ks])])
     return int(max(range(0, 401, 25), key=match))
 
 
@@ -140,16 +146,7 @@ def fit_follow(t, F, x, y, line, check):
         if np.all(np.diff(line) >= 0) else x
     out = {"kind": "follow", "late": late}
     for axis, target in (("across", x), ("down", y)):
-        best = None
-        for name, cols in SETS.items():
-            X, miss = _columns(F, cols), []
-            for k in np.unique(line):                          # learn from the other lines, predict this one
-                m = _learn(X[line != k], target[line != k])
-                miss.append(abs(np.median(_predict(m, X[line == k]) - target[line == k])) if axis == "down"
-                            else np.median(np.abs(_predict(m, X[line == k]) - target[line == k])))
-            if best is None or np.mean(miss) < .95 * best[0]:  # a longer list has to earn its place
-                best = (np.mean(miss), name, cols, X)
-        out[axis] = {"set": best[1], "use": list(best[2]), **_learn(best[3], target)}
+        out[axis] = {"use": list(EYES), **_learn(_columns(F, EYES), target)}
     miss = []
     for cx, cy, C in check:
         miss.append([abs(np.median(_predict(out[a], _columns(C, out[a]["use"]))) - v) for a, v in (("across", cx), ("down", cy))])

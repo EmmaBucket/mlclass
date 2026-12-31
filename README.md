@@ -121,31 +121,40 @@ Taps are used because they are exact; the camera is off by about three lines of 
 
 In a simulation with pretend readers, learning the *pattern* (word length and rarity) improved the choice of words to mark by only 0 to 2 points. Remembering the exact words added up to 8 more for readers whose trouble is rare words, which the general model handles worst (46% to 55% overall). For the other two kinds of reader the general model was already good (82% and 94%), and remembering words did not improve it: by 100 taps it was 2 points lower. Whether any of this improves comprehension for real readers has not been tested.
 
-### It learns your eyes from a dot that moves like reading
+### It learns your eyes from a dot you follow
 
-Before reading with the camera on, a dot travels along eight lines, left to right, and you follow it with your eyes (50 seconds on a laptop, about a minute on a large monitor). It moves at a fixed speed over the desk, so it is not faster on a wider screen, and a missed line comes back slower. It replaces nine dots that stood still. What changed, and why:
+Before reading with the camera on, a dot winds down the page along six lines, and you follow it with your eyes (about a minute). You set its speed while watching it, and the app remembers your choice. It replaces nine dots that stood still. How it works, and why:
 
-- **Hundreds of measurements instead of nine.** One glance away used to spoil a ninth of everything. Now the app sees whether your eyes moved the way the dot did, and shows only the missed lines again.
+- **It glides.** The browser draws the dot as often as your screen can (60 to 144 times a second), while the camera is read separately and each picture is matched to where the dot was at that moment. In the first version one loop did both, so the dot could only move when the camera had a picture ready: 24 jumps a second of about 5 mm each on a large monitor, which the eyes see as a stutter. Now a step is under 1 mm.
+- **It goes to and fro, and only as wide as the text.** There is no jump back to the left, and on a wide monitor you never have to follow it into the far corners. Because it moves both ways, the delay between eye and camera shows too, and is taken out.
+- **Hundreds of measurements instead of nine.** One glance away used to spoil a ninth of everything. Now the app sees whether your eyes moved the way the dot did, and shows only the missed lines again, slower.
 - **Up and down is measured against the corners of the eye, not the eyelids.** The upper lid travels down with the eye, so the two movements cancelled each other out. In one real session left and right was nearly perfect (r = −.99) while the top and the middle of the screen looked the same.
-- **An honest error.** Six dots the app has not learned from measure how far off it is. The old number came from the same nine dots it was fitted to.
+- **An honest error.** Six still dots the app has not learned from measure how far off it is. The old number came from the same nine dots it was fitted to.
 - **A result in words**: "left and right about a word off, up and down about 3 lines off", what the app can do with that, and what would help (light, distance, a turned head), each only if it was measured.
-- **Next time on the same screen: a 10-second check** that moves the earlier result to today's seat.
+- **Next time on the same screen: a 20-second check** that moves the earlier result to today's seat.
 
-**On real eyes, once so far** (one reader, glasses, a 27-inch class monitor, 17 minutes without the voice). On all 23 stretches where the page stood still, the new up-and-down measure moved down while the reader did (average r = .74). The old one went the wrong way on 87% of them (r = −.54). On dots it had not seen, the app was about 107 px off across and 89 px up and down, which is about a word and about two lines. The first version did worse (226 px up and down), because it also trusted the nod of the head: that follows the dot, but it does not follow reading, so it is no longer used.
+**On real eyes, twice so far** (one reader, glasses, a 27-inch class monitor, both with the earlier, stuttering dot). Worked out again with today's method, the app was 107 px off across and 47 px up and down the first time, and 139 and 119 px the second time, on dots it had not seen. That is one to one and a half words, and one to two and a half lines. Which measurements to use was settled with the first recording in hand, so the second is the fairer test. During 17 minutes of reading without the voice, the measured height went down with the reader on all 20 longer stretches where the page stood still (average r = .80), and the eyes were placed inside the text column 85% of the time. The way the head is turned matters there: without it, 58%. The nod of the head is not used: it follows the dot, but it does not follow reading. The gliding dot has not been tested on real eyes yet.
 
-**On pretend readers**, 48 per row, with a face model whose landmarks wander more and more. Typical miss up and down, in pixels (a line of text is about 50):
+**On pretend readers**, 48 per row, with a face model whose landmarks wander more and more. Typical miss up and down, in pixels on a laptop (a line of text is about 50):
 
-| How shaky the picture is | Nine dots, really | Nine dots, what they reported | Moving dot, really | Moving dot, what it reports |
-|---|---|---|---|---|
-| steady | 35 | 19 | 31 | 43 |
-| a little | 101 | 46 | 57 | 83 |
-| more | 166 | 73 | 94 | 136 |
-| a lot | 254 | 141 | 159 | 237 |
-| very | 304 | 162 | 193 | 291 |
+| How shaky the picture is | Nine dots, really | Moving dot, really | Moving dot, what it reports |
+|---|---|---|---|
+| steady | 35 | 31 | 30 |
+| a little | 87 | 53 | 70 |
+| more | 166 | 91 | 117 |
+| a lot | 270 | 148 | 192 |
+| very | 294 | 185 | 232 |
 
-(The reported numbers are for both directions together.) So it is better at every level, but on a shaky picture still lines off, and it now says so instead of flattering itself.
+On a large monitor the picture is the same (43 to 310 px with nine dots, 29 to 194 px with the moving one). So it is better at every level, but on a shaky picture still lines off, and it says so. The nine dots flattered themselves: with a very shaky picture they reported 165 px for both directions together, while up and down alone was really 294.
 
 One idea did not work: repairing the line afterwards from the order of reading. On pretend readers with a steady picture it found the right line 99% of the time. On the one real session where the truth is known, real eyes did no better (40% right) than eyes taken from another moment (40 to 45%), so it is not in the app.
+
+### The voice, the mark and the page stay together
+
+- **No holes between paragraphs.** The next paragraph is handed to the voice while the current one is still being read. The silence in between went from about 1.1 to about 0.7 seconds, the same as between two sentences.
+- **One soft mark glides from word to word.** Before, every word flipped to dark on bright yellow and back, about three times a second.
+- **The page rolls slowly**, a few lines at a time when the voice starts a new line, instead of jumping nearly half a screen. If you scroll yourself, it lets go.
+- **The voice menu says what is really installed.** If your chosen voice is missing on this Mac, it tells you which one reads instead and how to get a natural one, free. The voices come from macOS and work offline; your text is not sent anywhere.
 
 ### It follows your eyes by the voice
 
@@ -207,8 +216,9 @@ recorder/
   home.html        the home page (served by app.py to this computer only)
   theme.py         colours, type and icons shared by every screen
   record.py        capture loop, calibration, page bridge
-  dots.py          the moving dot: shows it, checks it was followed, says what was off
-  screens.py       draws the camera check, the dot and its result
+  dots.py          the moving dot: where it goes, whether it was followed, what was off
+  dots.html        the page that draws it, as smoothly as the screen can
+  screens.py       draws the camera check
   cameras.py       which cameras are connected right now
   passages/        the test passage every tester reads
   adapt.py         builds the adaptive page (typography, modes, voice, notes, TeX → Unicode)

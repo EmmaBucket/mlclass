@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en"__THEME__>
+<meta charset="utf-8">
+<title>Follow the dot</title>
+<!-- The dot before reading. It is drawn here, by the browser, and not by the camera loop: a
+     webcam delivers 24 pictures a second, and a dot that moves 24 times a second is seen to
+     jump. The browser draws it anew each time the screen refreshes (60 to 144 times a second).
+     dots.py decides where it goes and when; this page only shows it. -->
+<style>
+__TOKENS__
+html, body { height:100%; margin:0; overflow:hidden; background:var(--bg); color:var(--ink); font:500 clamp(19px,1vw,26px)/1.55 var(--ui); }
+#track { position:fixed; inset:0; width:100%; height:100%; opacity:0; transition:opacity .8s; }
+#track.on { opacity:.4; }
+#track path { fill:none; stroke:var(--line-strong); stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+#dot { position:fixed; left:-44px; top:-44px; width:88px; height:88px; will-change:transform; }
+#dot .ring { fill:none; stroke:var(--line-strong); stroke-width:3; opacity:.55; }
+#dot .full { fill:none; stroke:var(--accent); stroke-width:5; stroke-linecap:round; }
+#dot .core { fill:var(--accent); } #dot .aim { fill:var(--bg); }
+#card { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); width:min(36em,86vw); text-align:center;
+        opacity:0; pointer-events:none; transition:opacity .45s; }
+#card.on { opacity:1; pointer-events:auto; }
+h1 { font-size:1.8em; line-height:1.2; font-weight:600; letter-spacing:-.01em; margin:0 0 14px; }
+p { margin:0 0 6px; color:var(--ink-muted); text-wrap:balance; } p.strong { color:var(--ink); }
+.rows { display:grid; grid-template-columns:1fr 1fr; gap:6px 28px; margin:22px 0; text-align:left; }
+.rows span { text-align:right; color:var(--ink-muted); } .rows b { font-weight:600; }
+.rows svg { width:20px; height:20px; margin-left:10px; vertical-align:-3px; color:var(--accent); }
+.speed { display:inline-flex; align-items:center; gap:14px; margin:26px 0 4px; }
+.speed i { display:inline-block; width:9px; height:9px; margin:0 4px; border-radius:50%; background:var(--line-strong); opacity:.45; }
+.speed i.on { background:var(--accent); opacity:1; }
+.keys { display:flex; justify-content:center; flex-wrap:wrap; gap:12px; margin-top:26px; }
+button { font:600 .92em var(--ui); min-height:48px; padding:.5em 1.2em; border-radius:14px; border:1.5px solid var(--line-strong);
+         background:none; color:var(--ink); cursor:pointer; }
+button.main { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+button.quiet { border-color:transparent; color:var(--ink-muted); font-weight:500; }
+.speed button { min-height:44px; font-size:.82em; }
+button:disabled { opacity:.35; cursor:default; }
+button:focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
+kbd { font:500 .78em var(--ui); margin-left:.6em; }
+</style>
+<svg id="track" aria-hidden="true"><path/></svg>
+<svg id="dot" viewBox="-44 -44 88 88" aria-hidden="true" style="visibility:hidden">
+  <circle class="ring" r="30"/><circle class="full" r="30" transform="rotate(-90)" pathLength="100" stroke-dasharray="0 100" visibility="hidden"/>
+  <circle class="core" r="11"/><circle class="aim" r="3"/></svg>
+<main id="card" aria-live="polite"></main>
+<script>
+const $ = (s) => document.querySelector(s), S = {keys: [], job: null, seen: [], at: [0, 0]};
+const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+
+// ---- the dot: [ms, x, y, filled] points 20 ms apart; in between it goes in a straight line
+function draw(now){
+  const j = S.job;
+  if (j && now >= j.at){
+    const k = j.keys, end = k[k.length - 1][0];
+    let t = now - j.at, i; if (j.loop) t %= end;
+    if (t >= end) i = k.length - 2, t = end;
+    else { let lo = 0, hi = k.length - 1; while (hi - lo > 1){ const m = (lo + hi) >> 1; k[m][0] <= t ? lo = m : hi = m; } i = lo; }
+    const a = k[i], b = k[i + 1], u = b[0] > a[0] ? (t - a[0]) / (b[0] - a[0]) : 1, mix = (n) => a[n] + (b[n] - a[n]) * u;
+    $("#dot").style.visibility = "visible";
+    S.at = [mix(1), mix(2)];
+    $("#dot").style.transform = `translate3d(${S.at[0]}px,${S.at[1]}px,0)`;
+    const f = $("#dot .full"), v = mix(3);
+    f.setAttribute("visibility", v > .01 ? "visible" : "hidden"); f.setAttribute("stroke-dasharray", `${v * 100} 100`);
+    if (!j.loop && now - j.at <= end) S.seen.push(now - j.at);
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+
+window.stage = {
+  now: () => performance.now(),
+  size: () => [innerWidth, innerHeight],
+  play(keys, at, loop){ S.seen = []; S.job = {keys, at, loop}; },
+  hold(gone){ S.job = null; if (gone) $("#dot").style.visibility = "hidden"; return S.at; },
+  track(d){ if (d) $("#track path").setAttribute("d", d); $("#track").classList.toggle("on", !!d); },
+  keys(){ const k = S.keys; S.keys = []; return k; },
+  seen: () => S.seen,                       // when the dot was really drawn, to leave out moments the screen stood still
+  hide(){ $("#card").classList.remove("on"); },
+  card(c){
+    const m = $("#card"); m.replaceChildren(make("h1", "", c.title));
+    for (const [text, strong] of c.lines || []) m.append(make("p", strong ? "strong" : "", text));
+    if ((c.rows || []).length){
+      const r = make("div", "rows");
+      for (const [name, off, ok] of c.rows){
+        const b = make("b", "", off);
+        if (ok) b.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="fine"><path d="M4 12.5l5.5 5.5L20 6.5"/></svg>');
+        r.append(make("span", "", name), b);
+      }
+      m.querySelector("h1").after(r);
+    }
+    const press = (key, label, hint, cls) => { const b = make("button", cls, label); b.dataset.key = key;
+      if (hint) b.append(make("kbd", "", hint)); b.onclick = () => { S.keys.push(key); b.blur(); }; return b; };
+    if (c.speed){
+      const s = make("div", "speed"), [at, of] = c.speed, dots = make("span"); dots.setAttribute("role", "img"); dots.setAttribute("aria-label", `speed ${at + 1} of ${of}`);
+      for (let i = 0; i < of; i++) dots.append(make("i", i <= at ? "on" : ""));
+      const slow = press("slower", "Slower", "\u2190"), fast = press("faster", "Faster", "\u2192"); slow.disabled = at === 0; fast.disabled = at === of - 1;
+      s.append(slow, dots, fast); m.append(s);
+    }
+    if (c.after) m.append(make("p", "", c.after));
+    const row = make("div", "keys"); for (const b of c.buttons || []) row.append(press(...b));
+    if (row.children.length) m.append(row);
+    m.classList.add("on");
+  }
+};
+const KEYS = {" ": "go", Enter: "enter", Escape: "stop", ArrowLeft: "slower", "-": "slower", ArrowRight: "faster", "+": "faster", "=": "faster"};
+addEventListener("keydown", (e) => {
+  if (!KEYS[e.key] || e.repeat || (e.target.tagName === "BUTTON" && (e.key === " " || e.key === "Enter"))) return;
+  e.preventDefault(); S.keys.push(KEYS[e.key]);
+});
+</script>
+</html>
