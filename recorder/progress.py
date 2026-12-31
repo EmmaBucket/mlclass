@@ -191,11 +191,12 @@ def build(user_id=1):
         g = words.define(mem[b]["word"]) or {}
         return own.get(b) or (g.get("special") if g.get("field") == "statistics" else "") or g.get("everyday") or g.get("special") or ""
 
+    no_meaning = "<span class='caveat'>Not in the dictionary. Tap it while reading to add your own meaning.</span>"
     now = sorted((b for b in mem if mem[b]["active"]), key=lambda b: (-mem[b]["helped"], b))
     settled = sorted(b for b in mem if not mem[b]["active"])
     if now:
         words_html = "<table>" + "".join(
-            f"<tr><td><b>{_html.escape(b)}</b></td><td>{_html.escape(meaning(b))}</td>"
+            f"<tr><td><b>{_html.escape(b)}</b></td><td>{_html.escape(meaning(b)) or no_meaning}</td>"
             f"<td class='txt'>{'once' if mem[b]['helped'] == 1 else str(mem[b]['helped']) + ' times'}</td></tr>"
             for b in now[:12]) + "</table>"
         if len(now) > 12:

@@ -49,12 +49,17 @@ def _dictionary():
 
 _POS = r"(?:noun|verb|adjective|adverb|preposition|conjunction|pronoun|determiner|abbreviation|exclamation)"
 _FIELD = r"(?:Statistics|Mathematics|technical)"
+# labels the dictionary prints in front of a meaning; they are not part of it
+_LABEL = (r"(?:Anatomy|Architecture|Astronomy|Biochemistry|Biology|Botany|Chemistry|Computing|Ecology|Economics|"
+          r"Electronics|Finance|Genetics|Geology|Geometry|Grammar|Law|Linguistics|Logic|Medicine|Music|Philosophy|"
+          r"Phonetics|Physics|Physiology|Psychoanalysis|Psychology|Theology|Zoology|"
+          r"(?:chiefly )?(?:British|North American|US) English(?: historical| informal)?)")
 
 
 def _short(text):
     text = re.sub(r"\[[^\]]*\]|\([^)]*\)", " ", text)
     text = re.split(r"\s•\s|:\s|\s\d\s|;\s|\bDERIVATIVES\b|\bORIGIN\b|\bPHRASES\b|\s\|", text)[0]
-    text = re.sub(rf"^\s*(?:{_POS}\b|{_FIELD}\b|plural [\w·]+|\s)*", "", text)
+    text = re.sub(rf"^\s*(?:{_POS}\b|{_FIELD}\b|{_LABEL}\b|plural [\w·]+|\s)*", "", text)
     text = re.sub(r"\s+", " ", text).replace(" ,", ",").strip(" .,|")
     if len(text) > 130:
         text = text[:130].rsplit(" ", 1)[0] + "…"
