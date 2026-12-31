@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import tkinter as tk
+import traceback
 from tkinter import ttk
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -148,74 +149,103 @@ class App:
         self.root.update_idletasks()
 
     # -------------------------------------------------------------- actions
+    def background(self, job):
+        """Run `job` off the main thread so the window stays responsive, then show
+        the message it returns. An error is shown too: a button that fails
+        silently looks exactly like one that is still working."""
+        def run():
+            try:
+                msg = job()
+            except Exception as e:
+                traceback.print_exc()
+                msg = f"That didn't work: {e}"
+            self.root.after(0, lambda: (self.refresh(), self.say(msg)))
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def latest_session(self):
+        return self.conn.execute("SELECT COALESCE(MAX(session_id), 0) FROM sessions").fetchone()[0]
+
     def start(self):
         """Run a reading session in a separate process so its windows are its own."""
         self.start_btn.config(state="disabled")
         self.say("Starting a session… the setup window opens in a moment.")
         env = dict(os.environ, CLAUDE_READ_NO_CAMERA="0" if self.track.get() else "1")
+        before = self.latest_session()
 
         def run():
-            subprocess.run([sys.executable, os.path.join(HERE, "recorder", "record.py")],
-                           cwd=HERE, env=env)
-            self.root.after(0, self.done_reading)
+            code = subprocess.run([sys.executable, os.path.join(HERE, "recorder", "record.py")],
+                                  cwd=HERE, env=env).returncode
+            self.root.after(0, lambda: self.done_reading(code, before))
 
         threading.Thread(target=run, daemon=True).start()
 
-    def done_reading(self):
+    def done_reading(self, code, before):
         self.start_btn.config(state="normal")
         self.conn = db.connect(DB_PATH)
         self.refresh()
-        self.say("Session finished and saved. Your profile and model are up to date.")
+        if code != 0:
+            self.say("The session stopped with an error. The details are in the terminal "
+                     "window the app was started from.")
+        elif self.latest_session() == before:
+            self.say("No session was recorded.")
+        else:
+            self.say("Session finished and saved. Your profile and model are up to date.")
 
     def profile(self):
         self.say("Building your reading profile…")
 
-        def run():
+        def job():
             from recorder import progress
             path = progress.build(self.uid)
-            if path:
-                subprocess.run(["open", path])
-            self.root.after(0, lambda: self.say(f"Profile opened: {path}"))
+            if not path:
+                return "No sessions to show yet."
+            subprocess.run(["open", path])
+            return f"Profile opened: {path}"
 
-        threading.Thread(target=run, daemon=True).start()
+        self.background(job)
 
     def sheets(self):
         self.say("Writing your notes out…")
 
-        def run():
+        def job():
             from recorder import export_notes, notes_pdf
-            made = export_notes.export_user(self.conn, self.uid)
-            pdfs = []
-            for (sid,) in self.conn.execute(
+            # SQLite connections only work in the thread that opened them, so this
+            # job needs its own rather than self.conn.
+            conn = db.connect(DB_PATH)
+            made = export_notes.export_user(conn, self.uid)
+            pdfs, failed = [], 0
+            for (sid,) in conn.execute(
                     "SELECT session_id FROM sessions WHERE user_id=? ORDER BY session_id",
-                    (self.uid,)):
+                    (self.uid,)).fetchall():
                 try:
-                    p = notes_pdf.export_pdf(self.conn, sid)
+                    p = notes_pdf.export_pdf(conn, sid)
                     if p:
                         pdfs.append(p)
                 except Exception:
-                    pass
+                    traceback.print_exc()
+                    failed += 1
+            conn.close()
+            if not (made or pdfs or failed):
+                return "No notes yet — highlight something while reading."
             folder = os.path.join(HERE, "recorder", "notes")
-            if made or pdfs:
-                subprocess.run(["open", folder])
-            msg = (f"{len(made)} Markdown file(s) and {len(pdfs)} PDF(s) in {folder}"
-                   if made or pdfs else "No notes yet — highlight something while reading.")
-            self.root.after(0, lambda: self.say(msg))
+            subprocess.run(["open", folder])
+            msg = f"{len(made)} Markdown file(s) and {len(pdfs)} PDF(s) in {folder}"
+            return msg + (f" ({failed} PDF(s) could not be made)" if failed else "")
 
-        threading.Thread(target=run, daemon=True).start()
+        self.background(job)
 
     def refit(self):
         self.say("Refitting the model on your well-calibrated sessions…")
 
-        def run():
+        def job():
             from recorder import personalize
             m = personalize.fit(self.uid, DB_PATH, verbose=False)
-            msg = (f"Model updated: {m['weight_you']:.0%} learned from you "
-                   f"({m['n_words']:,} words across {m['sessions']} sessions)." if m else
-                   "Not enough well-calibrated reading yet — the general model stays in use.")
-            self.root.after(0, lambda: (self.say(msg), self.refresh()))
+            return (f"Model updated: {m['weight_you']:.0%} learned from you "
+                    f"({m['n_words']:,} words across {m['sessions']} sessions)." if m else
+                    "Not enough well-calibrated reading yet — the general model stays in use.")
 
-        threading.Thread(target=run, daemon=True).start()
+        self.background(job)
 
 
 def main():
