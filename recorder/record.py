@@ -32,7 +32,7 @@ import pyautogui
 
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from recorder import db, features, calibrate, screens
+from recorder import db, features, calibrate, screens, words
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reading.db")
 
@@ -853,7 +853,8 @@ def build_chapter_chain(url, depth=3):
         out = adapt.build_page(ch["src"], tmp_dir, wpm=pick_text.wpm,
                                model=resolve_text.model, profile=resolve_text.profile,
                                next_href=next_href, next_title=next_title,
-                               prefs=resolve_text.prefs, density=resolve_text.density)
+                               prefs=resolve_text.prefs, density=resolve_text.density,
+                               memory=resolve_text.memory)
         built.insert(0, out)
     print(f"  adapted {len(built)} chapter(s); Next moves through them without leaving "
           f"the adaptive layout")
@@ -896,7 +897,8 @@ def resolve_text(cfg):
         out = adapt.build_page(path, os.path.join(os.path.dirname(DB_PATH), "texts"),
                                wpm=pick_text.wpm, model=resolve_text.model,
                                profile=resolve_text.profile, prefs=resolve_text.prefs,
-                               density=resolve_text.density, test=bool(cfg.get("test")))
+                               density=resolve_text.density, test=bool(cfg.get("test")),
+                               memory=resolve_text.memory)
         return "file://" + os.path.abspath(out), os.path.basename(path)
     url = cfg["url"]
     if cfg["kind"] == "url_adaptive":
@@ -1131,7 +1133,7 @@ class WordIndex:
 
 
 # ---------------------------------------------------------------------- main
-RECORDER_VERSION = "v28: one home page, calmer reading page, test passage"
+RECORDER_VERSION = "v29: remembers the words and parts that were hard"
 
 
 def main():
@@ -1156,6 +1158,10 @@ def main():
     resolve_text.profile = resolve_text.prefs.get("profile") or favourite_profile(conn, uid)
     resolve_text.density = (resolve_text.prefs.get("mark_density")
                             or marking_density(conn, uid))
+    resolve_text.memory = words.for_page(conn, uid)       # words and parts that were hard before
+    if resolve_text.memory["active"] or resolve_text.memory["lost"]:
+        print(f"remembered: {len(resolve_text.memory['active'])} words you are working on, "
+              f"{len(resolve_text.memory['lost'])} parts that slipped away")
     if cfg.get("test"):
         # The test passage looks the same for everyone, with no word marked: data
         # collected on a page the model had already marked would teach it its own guesses.
@@ -1298,6 +1304,7 @@ def main():
     marks_state = None             # marked passages + notes, mirrored to the db
     recall_state = None            # say-it-back answers, as the page reports them
     recall_saved = 0               # how many of them are already in the database
+    help_saved = read_saved = 0    # the same, for word cards and for paragraphs read
     typo_state = None              # her text settings, logged when they change
     prefs_state = None             # voice / speed / mode, saved as she changes them
     layout_seen = 0                # page reflow counter: a change means re-map the words
@@ -1318,22 +1325,39 @@ def main():
     away_since = None                # face gone: reader is doing something else
     away_state = False
     word_offset = 0                  # keeps word_index unique across chapters
+    tap_started = []
+
     def poll_page(t_ms):
         """Read what the page is doing (scroll, mode, voice, marks, prefs, chapter)
         and act on it. Runs every 5th frame with a camera, every tick without one."""
         nonlocal prefs_state, recall_state, page_href, word_offset, word_map, word_index
         nonlocal scroll_y, profile, tts_state, attention, att_cand, att_cand_since
         nonlocal last_flip, marks_state, layout_seen, offer_state, spoken_state
-        nonlocal recall_saved, typo_state
+        nonlocal recall_saved, typo_state, help_saved, read_saved
         try:
             (sy, prof, tts, marks, href, recall,
-             prefs_json, layout_n, offer, spoken) = browser.execute_script(
+             prefs_json, layout_n, offer, spoken, helped, read, tapping) = browser.execute_script(
                 "return [(window.__mlScrollTop ? window.__mlScrollTop()"
                 " : window.scrollY), window.__profile || null,"
                 " window.__tts || null, window.__marks || null,"
                 " location.href, window.__recall || null,"
                 " window.__prefs || null, window.__layout || 0,"
-                " window.__offer || null, window.__spoken || null];")
+                " window.__offer || null, window.__spoken || null,"
+                " window.__help || null, (window.__read || []).slice(arguments[0]),"
+                " window.__tapping || 0];", read_saved)
+            if href != page_href:               # a new chapter counts from zero again
+                help_saved = read_saved = 0
+                helped, read = None, []         # picked up whole on the next look
+            for item in json.loads(helped or "[]")[help_saved:]:
+                words.save_help(conn, sid, uid, item)
+                db.add_event(conn, sid, t_ms, "word", f"{item.get('kind')}: {item.get('word')}")
+                help_saved += 1
+            for pairs in read:                  # one paragraph at a time, once it was really read
+                words.save_read(conn, sid, pairs)
+                read_saved += 1
+            if tapping and not tap_started:
+                tap_started.append(t_ms)        # gaze from here on is hunting, not reading
+                db.add_event(conn, sid, t_ms, "tapping", "")
             if spoken and spoken != spoken_state:
                 spoken_state = spoken      # ground truth for where she is looking
                 db.add_event(conn, sid, t_ms, "spoken", spoken)

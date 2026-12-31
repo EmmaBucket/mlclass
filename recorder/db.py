@@ -15,7 +15,7 @@ import json
 import sqlite3
 from datetime import datetime, timezone
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -121,6 +121,28 @@ CREATE TABLE IF NOT EXISTS notes (
     updated_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_notes ON notes(session_id, word_index);
+
+-- one row per different word per session: was it read past, and did it need help?
+-- Exact, because it comes from taps and not from the eye tracker (see words.py).
+CREATE TABLE IF NOT EXISTS word_log (
+    session_id INTEGER NOT NULL REFERENCES sessions(session_id),
+    word       TEXT NOT NULL,
+    base       TEXT NOT NULL,                   -- dictionary form: consolidates -> consolidate
+    seen       INTEGER NOT NULL DEFAULT 0,
+    helped     INTEGER NOT NULL DEFAULT 0,
+    helped_at  TEXT,
+    PRIMARY KEY (session_id, word)
+);
+CREATE INDEX IF NOT EXISTS idx_word_base ON word_log(base);
+
+-- what a reader decided about a word: their own meaning for it, or "I know this one"
+CREATE TABLE IF NOT EXISTS word_memory (
+    user_id  INTEGER NOT NULL REFERENCES users(user_id),
+    base     TEXT NOT NULL,
+    meaning  TEXT,
+    known_at TEXT,
+    PRIMARY KEY (user_id, base)
+);
 
 -- small app preferences (last camera index, ...): survive across sessions
 CREATE TABLE IF NOT EXISTS settings (

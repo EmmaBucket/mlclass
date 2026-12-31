@@ -20,6 +20,7 @@ import webbrowser
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from recorder import db as _db          # noqa: E402  (its connect() migrates the schema)
 from recorder.theme import ICONS, TOKENS  # noqa: E402
+from recorder import adapt                # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(HERE, "reading.db")
@@ -182,12 +183,45 @@ def build(user_id=1):
         notes_html += (f"<details class='more'><summary>Show {len(cards) - 4} more</summary>"
                        + "".join(cards[4:]) + "</details>")
 
-    from recorder import personalize
+    from recorder import personalize, words
+    mem = words.memory(conn, user_id)
+    own = dict(conn.execute("SELECT base, meaning FROM word_memory WHERE user_id = ?", (user_id,)).fetchall())
+
+    def meaning(b):
+        g = words.define(mem[b]["word"]) or {}
+        return own.get(b) or (g.get("special") if g.get("field") == "statistics" else "") or g.get("everyday") or g.get("special") or ""
+
+    now = sorted((b for b in mem if mem[b]["active"]), key=lambda b: (-mem[b]["helped"], b))
+    settled = sorted(b for b in mem if not mem[b]["active"])
+    if now:
+        words_html = "<table>" + "".join(
+            f"<tr><td><b>{_html.escape(b)}</b></td><td>{_html.escape(meaning(b))}</td>"
+            f"<td class='txt'>{'once' if mem[b]['helped'] == 1 else str(mem[b]['helped']) + ' times'}</td></tr>"
+            for b in now[:12]) + "</table>"
+        if len(now) > 12:
+            words_html += f"<p class='caveat'>And {len(now) - 12} more.</p>"
+    else:
+        words_html = ("<p class='caveat'>Tap any word while you read to see what it means. The ones you tap "
+                      "collect here, and get a dotted line under them in every chapter until they settle in.</p>")
+    if settled:
+        words_html += f"<p><b>Settled in:</b> {_html.escape(', '.join(settled[:30]))}</p>"
+    rows = words.taps(conn, user_id)
+    hard = [w for w, y in rows if y]
+    if len(hard) >= words.MIN_TAPS:
+        easy = [w for w, y in rows if not y]
+        rare = lambda ws: sum(adapt.word_logfreq(w) < 2 for w in ws) / max(1, len(ws))  # noqa: E731
+        words_html += (f"<p><b>Your pattern:</b> the words you ask about average {statistics.mean(map(len, hard)):.0f} letters, "
+                       f"against {statistics.mean(map(len, easy)):.0f} for the words you read straight past, and "
+                       f"{rare(hard):.0%} of them are rare words, against {rare(easy):.0%}.</p>")
     pm = personalize.load(conn, user_id)
-    if pm:
+    if pm and not pm.get("own_coef"):
+        pstate_html = (f"<table><tr><td>learned from you</td><td>{bar(pm['weight_you']*100, 100, '%')}</td></tr>"
+                       f"<tr><td>words you tapped</td><td>{pm.get('taps', 0)}</td></tr></table>")
+    elif pm:
         pstate_html = (
             f"<table><tr><td>learned from you</td><td>{bar(pm['weight_you']*100, 100, '%')}</td></tr>"
             f"<tr><td>your words used</td><td>{pm['n_words']:,} from {pm['sessions']} well-calibrated sessions</td></tr>"
+            f"<tr><td>words you tapped</td><td>{pm.get('taps', 0)}</td></tr>"
             f"<tr><td>your own effect of word length</td><td>{pm['own_coef']['word_len']:+.3f}</td></tr>"
             f"<tr><td>general model's word length</td><td>+0.557</td></tr></table>"
             "<p class='caveat'>Every session you record re-fits this. The blend shifts "
@@ -275,6 +309,9 @@ details > :last-child {{ margin-bottom:24px; }}
 <a class="home" href="__HOME__">{ICONS['back']} Home</a>
 <h1>{who}, here\u2019s your reading</h1>
 <p class="sub">{minutes:.0f} minutes over {len(ss)} sessions</p>
+
+<h2>Words you\u2019re working on</h2>
+{words_html}
 
 <h2>What you marked</h2>
 {notes_html}

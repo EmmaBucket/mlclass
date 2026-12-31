@@ -16,7 +16,10 @@ With no data you get exactly the population model; with lots you get almost
 entirely yourself; in between you slide across smoothly and never fall off a
 cliff. (PRIOR_STRENGTH = 3000 words ~= two good sessions to reach 50/50.)
 
-Only sessions with trustworthy calibration are used -- a 300 px session's
+Words the reader TAPS for help are blended in last, and count for far more each
+(see words.py): a tap names the exact word, the camera only the neighbourhood.
+
+For the gaze part, only sessions with trustworthy calibration are used -- a 300 px session's
 word attribution is noise, and training on noise would make the page worse.
 """
 import os as _os, sys as _sys
@@ -51,6 +54,9 @@ def collect(conn, user_id):
         JOIN sessions se ON se.session_id = sa.session_id
         JOIN words w ON w.session_id = sa.session_id AND w.word_index = sa.word_index
         WHERE se.user_id = ? AND se.calib_error IS NOT NULL AND se.calib_error < ?
+              -- after a test the reader hunts for words to tap: that is not reading
+              AND sa.t_ms < COALESCE((SELECT MIN(e.t_ms) FROM events e WHERE
+                                      e.session_id = se.session_id AND e.kind = 'tapping'), 1e15)
               AND w.right - w.left > 0                       -- skip legacy junk rows
               AND COALESCE(se.data_quality, '') = ''         -- and skip broken sessions
         GROUP BY sa.session_id, sa.word_index
@@ -59,6 +65,28 @@ def collect(conn, user_id):
 
 
 def fit(user_id=1, db_path=DB, verbose=True):
+    """GECO -> blended with this reader's gaze -> blended with this reader's taps.
+
+    The taps go last because they are exact. Either kind of evidence is enough
+    on its own; with neither, the general model stays (None)."""
+    from recorder import words
+    conn = _db.connect(db_path)
+    model = fit_gaze(user_id, db_path, verbose)
+    start = model["coef"] if model else dict(adapt.COEF)
+    coef, n, share = words.fit(words.taps(conn, user_id), start)
+    if share:
+        gaze = model["weight_you"] if model else 0.0
+        model = {**(model or {"intercept": adapt.INTERCEPT, "n_words": 0, "sessions": 0, "own_coef": None}),
+                 "coef": coef, "taps": n, "tap_share": round(share, 3),
+                 "weight_you": round(1 - (1 - gaze) * (1 - share), 3)}
+    if model:
+        _db.set_setting(conn, f"model_user_{user_id}", json.dumps(model))
+        if share and verbose:
+            print(f"with {n} tapped words: word_len {coef['word_len']:+.3f}  logfreq {coef['logfreq']:+.3f}")
+    return model
+
+
+def fit_gaze(user_id=1, db_path=DB, verbose=True):
     conn = _db.connect(db_path)
     _db.backfill_data_quality(conn)     # never train on sessions we know are broken
     rows = collect(conn, user_id)
@@ -99,7 +127,6 @@ def fit(user_id=1, db_path=DB, verbose=True):
     model = {"coef": blended, "intercept": adapt.INTERCEPT, "n_words": n,
              "weight_you": round(wt, 3), "own_coef": own,
              "sessions": len({r[2] for r in rows})}
-    _db.set_setting(conn, f"model_user_{user_id}", json.dumps(model))
     if verbose:
         print(f"your own fit      : word_len {own['word_len']:+.3f}  logfreq {own['logfreq']:+.3f}")
         print(f"population (GECO) : word_len {adapt.COEF['word_len']:+.3f}  "

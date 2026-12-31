@@ -105,11 +105,25 @@ Keys on the page: **M** highlight the sentence you're on · **1–4** tag it · 
 
 **My reading** shows what you marked, what stuck and how the pages adapt to you. **My notes** writes your highlights out as printable study sheets.
 
+### It remembers what was hard
+
+Tap any word for its syllables, its sound and its meaning (from the Mac's own dictionary, offline). You can write the meaning in your own words, and that version always comes first. From then on:
+
+- the word gets a dotted underline in every chapter, once per paragraph, and is listed under **Words to know first** before the chapter starts;
+- it fades after three sessions of reading past it without a tap, or as soon as you press **I know this one**;
+- a part you marked "lost it" or "partly" carries a note the next time you open that text;
+- after 15 tapped words, the word-difficulty model starts learning from them too.
+
+Taps are used because they are exact; the camera is off by about three lines of text, too coarse to say *which word* was hard. The author's text is never rewritten: in one study, readers with dyslexia found texts easier when they could [ask for a simpler word](https://www.changedyslexia.org/publications/pdfs/2013-W4A-DysWebxia%20More%20Accessible%20Text.pdf), while [automatic replacement did not improve readability](https://rd.springer.com/content/pdf/10.1007/978-3-642-40498-6_15.pdf).
+
+In a simulation with pretend readers, learning the *pattern* (word length and rarity) improved the marking by only 0 to 2 points; remembering the exact words added up to 9. The memory does most of the work. Whether it improves comprehension for real readers has not been tested.
+
 ### Testing with other people
 
 1. Click the name at the top right and choose **Add a reader…**. A nickname or initials is enough. The box lists what the camera saves, so each person can be told before they agree.
 2. The three-minute **test passage** is already selected. It is an original text and looks the same for everyone, with no words marked: data from a page the model had already marked would teach it its own guesses.
-3. The dots are always done fresh for a test. The finish screen says whether the tracking passed its check, asks how hard the text felt, and offers **Next person**.
+3. After reading, they tap any word that slowed them down. That gives an exact answer for every word in the passage, from every reader.
+4. The dots are always done fresh for a test. The finish screen says whether the tracking passed its check, asks how hard the text felt, and offers **Next person**.
 
 Two cautions. The calibration error is measured on the same dots it was fitted to, so it is optimistic: in a simulation, very shaky eyes still scored 112 px and passed the 120 px limit. And if the data is for coursework or research, ask first whether your institution needs to approve collecting it.
 
@@ -142,6 +156,7 @@ recorder/
   calibrate.py     9-point polynomial gaze calibration
   db.py            SQLite schema (users, sessions, samples, words, events, notes, checks, settings)
   personalize.py   per-reader difficulty model with shrinkage toward the GECO prior
+  words.py         the word memory: meanings, what needed help, when to let a word go
   progress.py      your reading profile (HTML)
   notes_pdf.py     printable study sheets (Chrome print-to-PDF)
   export_notes.py  Markdown export

@@ -321,11 +321,11 @@ def _protect_math(par):
 def _state_line(model):
     """One line telling the reader how much of this page is tuned to them."""
     if not model:
-        return ("Word difficulty: general reading model (not yet personalised) &mdash; "
-                "read a few well-calibrated sessions and this page starts tuning to you.")
-    return (f"Word difficulty: <b>{model['weight_you']:.0%} learned from your own reading</b> "
-            f"({model['n_words']:,} words across {model['sessions']} sessions), "
-            f"{1 - model['weight_you']:.0%} general reading model.")
+        return "Which words get marked: the general model, until you have tapped some words for help."
+    how = [f"{model['taps']} words you tapped"] if model.get("taps") else []
+    how += [f"{model['n_words']:,} words followed by the camera"] if model.get("n_words") else []
+    return (f"Which words get marked: <b>{model['weight_you']:.0%} learned from you</b> "
+            f"({' and '.join(how)}).")
 
 
 CSS = TOKENS + """
@@ -466,6 +466,35 @@ body.skim figure.fig img { opacity:1; }
 /* focus spotlight, progress, presence */
 body.focusing #text p, body.focusing #text pre { opacity:.28; transition:opacity .5s; }
 body.focusing #text p.here, body.focusing #text pre.here { opacity:1; }
+/* words asked about before: findable, not shouting. The text itself is never changed */
+#text .tricky { text-decoration:underline dotted var(--accent) 2px; text-underline-offset:.22em; }
+#text p span[data-w]:not(.math):not(.codeword) { cursor:help; }
+:root[data-test]:not(.tapping) #text p span[data-w] { cursor:auto; }
+#text .asked { background:var(--accent-soft); border-radius:4px; }
+#text .tapped { background:var(--speak); color:var(--on-speak); border-radius:4px; }
+.wordcard { position:absolute; z-index:20; width:330px; padding:16px 18px 14px; border-radius:16px; background:var(--surface);
+            color:var(--ink); border:1px solid var(--line); box-shadow:0 8px 30px rgba(0,0,0,.2); font:16px/1.5 var(--ui); }
+.wordcard .top { display:flex; align-items:center; justify-content:space-between; }
+.wordcard b { font-size:20px; font-weight:600; } .wordcard p { margin:6px 0 0; }
+.wordcard i { font-style:normal; color:var(--ink-muted); } .wordcard .own { font-weight:600; }
+.wordcard textarea { width:100%; height:60px; margin-top:10px; padding:8px 10px; border:1.5px solid var(--line-strong);
+            border-radius:10px; background:var(--bg); color:var(--ink); font:16px/1.4 var(--ui); }
+.wordcard .row { display:flex; gap:6px; margin:12px -8px 0; }
+.wordcard button { border:0; border-radius:9px; background:none; color:var(--accent); font:600 15px var(--ui); min-height:38px; padding:0 10px; cursor:pointer; }
+.wordcard button:hover { background:var(--sunken); }
+#text .know { margin:0 0 1.6em; padding:4px 20px; border-radius:14px; background:var(--sunken); font:16px/1.5 var(--ui); letter-spacing:0; word-spacing:0; }
+.know summary { cursor:pointer; font-weight:600; font-size:17px; padding:10px 0; }
+.know h5 { margin:8px 0 2px; font-size:14px; font-weight:500; color:var(--ink-muted); }
+.know div { display:grid; grid-template-columns:minmax(110px,170px) 1fr; gap:16px; padding:7px 0; }
+.know div:last-child { margin-bottom:10px; } .know b { font-weight:600; overflow-wrap:anywhere; }
+#text .again { margin:0 0 .8em; font:500 15px/1.5 var(--ui); letter-spacing:0; word-spacing:0; color:var(--on-accent-soft); background:var(--accent-soft);
+               border-radius:10px; padding:9px 14px; }
+#tapbar { position:fixed; left:50%; bottom:22px; transform:translateX(-50%); z-index:30; display:flex; align-items:center; gap:22px;
+          width:min(720px,92vw); padding:16px 18px 16px 22px; border-radius:18px; background:var(--nudge-bg); color:var(--nudge-ink);
+          font:17px/1.45 var(--ui); box-shadow:0 8px 30px rgba(0,0,0,.28); }
+#tapbar span { flex:1; } #tapbar button { border:0; border-radius:12px; min-height:46px; padding:0 22px; font:600 17px var(--ui);
+          background:var(--nudge-ink); color:var(--nudge-bg); cursor:pointer; }
+.tapping #left { display:none; }
 /* beside the text, never touching the first letters */
 #text p.here::before { content:""; position:absolute; left:-20px; top:.35em; bottom:.35em; width:3px;
                        border-radius:3px; background:var(--accent); opacity:.55; }
@@ -745,12 +774,14 @@ document.addEventListener("DOMContentLoaded", () => {
   for (const sp of document.querySelectorAll("#text span[data-w]"))
     sp.onclick = () => {                 // click a highlight to jump to its note
       const id = sp.dataset.mark;
-      if (id === undefined) return;      // plain words do nothing: no accidental marks
+      if (id === undefined){ tapWord(sp); return; }     // a card that closes again, never a mark
       showNotes(true);
       const card = document.querySelector(`#notelist [data-note="${id}"] textarea`);
       if (card) card.focus();
     };
   restoreMarks();
+  if (!document.documentElement.dataset.test)
+    for (const b of JSON.parse(sessionStorage.getItem("asked") || "[]")) recallWord(b, true);
   setupRecall();
   updateProgress();
   markHere();
@@ -762,20 +793,135 @@ document.addEventListener("DOMContentLoaded", () => {
   help.onclick = (e) => { if (e.target === help) help.close(); };       // click outside
   if (!prefOn("hint_seen")){                    // said once, ever, and it leaves by itself
     localStorage.setItem("hint_seen", "1");
-    nudge("Select any sentence to highlight it. Press ? for more.");
+    nudge("Tap any word to see what it means. Press ? for more.");
   }
   publishPrefs();
 });
 
 // The recorder looks for __finish, saves everything and closes this window.
 function finishReading(){
+  if (document.documentElement.dataset.test && !window.__tapping){ startTapping(); return; }
   if (tts.on) stopTTS();
+  closeWord();
   publishPrefs();
   window.__finish = 1;
   const s = document.createElement("div");
   s.id = "saving"; s.textContent = "Saving your reading\u2026";
   document.body.append(s);
   setTimeout(() => { s.textContent = "You can close this window now."; }, 8000);
+}
+
+// ---------------- words: tap for help, and be remembered ----------------
+// __help: what the reader did, in order. __read: words of every paragraph that was
+// really read. Together they say which words needed help and which did not.
+const helped = [];
+window.__read = [];
+function tell(kind, word, base, text){
+  helped.push({kind: kind, word: word, base: base, text: text || ""});
+  window.__help = JSON.stringify(helped);
+}
+const cleanWord = (t) => t.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "").replace(/\u2019/g, "'").toLowerCase().replace(/'s$/, "");
+let wordCard = null, cardResume = false;
+function closeWord(){
+  if (!wordCard) return;
+  wordCard.remove(); wordCard = null;
+  for (const e of document.querySelectorAll(".asked")) e.classList.remove("asked");
+  if (cardResume){ cardResume = false; resumeTTS(); }      // the voice waited; carry on where it was
+}
+// The next chapters are built before reading starts, so a word asked about in
+// this chapter is passed along here; the database takes over next session.
+function recallWord(base, on){
+  const set = new Set(JSON.parse(sessionStorage.getItem("asked") || "[]"));
+  on ? set.add(base) : set.delete(base);
+  sessionStorage.setItem("asked", JSON.stringify([...set]));
+  for (const p of paragraphs()){                            // once a paragraph is enough
+    let first = true;
+    for (const o of p.querySelectorAll("span[data-w]"))
+      if ((GLOSS[cleanWord(o.innerText)] || {}).base === base){ o.classList.toggle("tricky", on && first); first = false; }
+  }
+}
+function tapWord(sp){
+  if (sp.matches(".math, .mathdisp, .codeword, .cl")) return;
+  const w = cleanWord(sp.innerText);
+  if (w.length < 3) return;
+  if (document.documentElement.dataset.test){
+    if (!window.__tapping) return;                         // while reading, the test page stays plain
+    const on = !sp.classList.contains("tapped");
+    for (const o of document.querySelectorAll("#text p span[data-w]")) if (cleanWord(o.innerText) === w) o.classList.toggle("tapped", on);
+    tell(on ? "tap" : "untap", w, w); return;
+  }
+  const again = wordCard && wordCard.dataset.word === w;
+  const resume = cardResume || tts.on;
+  cardResume = false; closeWord();
+  if (again){ if (resume) resumeTTS(); return; }           // second tap closes it
+  if (tts.on) stopTTS();
+  cardResume = resume;
+  const g = GLOSS[w] || {base: w}, make = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text || ""; e.className = cls || ""; return e; };
+  const btn = (label, act) => { const b = make("button", label); b.onclick = act; return b; };
+  tell("help", w, g.base); sp.classList.add("asked");
+  recallWord(g.base, true);                                 // marked from here on, and in the next chapter
+  const card = wordCard = make("div", "", "wordcard");
+  card.dataset.word = w; card.setAttribute("role", "dialog"); card.setAttribute("aria-label", "About " + w);
+  const say = btn("", () => { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(w);
+                              const v = bestVoice(); if (v) u.voice = v; u.rate = .75; speechSynthesis.speak(u); });
+  say.innerHTML = ICONS.speaker; say.title = "Hear it"; say.setAttribute("aria-label", "Hear it");
+  const top = make("div", "", "top"); top.append(make("b", (g.parts || g.base).replaceAll("\u00b7", "\u200a\u00b7\u200a")), say);
+  const mine = make("p", g.own, "own"); mine.hidden = !g.own;
+  const parts = [top, mine];
+  if (g.everyday) parts.push(make("p", g.everyday));
+  if (g.special){ const p = make("p"); p.append(make("i", "In " + g.field + ": "), g.special); parts.push(p); }
+  if (!g.everyday && !g.special && !g.own) parts.push(make("p", "It isn\u2019t in the dictionary. Write what you think it means and it will be here next time."));
+  const row = make("div", "", "row"), field = document.createElement("textarea");
+  field.placeholder = "What it means, in your words"; field.value = g.own || ""; field.hidden = true;
+  const save = () => { g.own = field.value.trim(); GLOSS[w] = g; tell("meaning", w, g.base, g.own);
+                       mine.textContent = g.own; mine.hidden = !g.own; field.hidden = true; write.textContent = "My own words"; };
+  const write = btn("My own words", () => { if (field.hidden){ field.hidden = false; write.textContent = "Save"; field.focus(); } else save(); });
+  field.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter"){ e.preventDefault(); save(); } if (e.key === "Escape") closeWord(); };
+  row.append(write, btn("I know this one", () => {
+    tell("known", w, g.base); recallWord(g.base, false);
+    for (const o of document.querySelectorAll("#text span.h2, #text span.h3"))
+      if ((GLOSS[cleanWord(o.innerText)] || {}).base === g.base) o.classList.remove("h2", "h3");
+    bumpLayout(); closeWord(); }));
+  card.append(...parts, field, row);
+  document.body.append(card);
+  const r = sp.getBoundingClientRect(), below = r.bottom + card.offsetHeight + 14 < window.innerHeight;
+  card.style.left = Math.max(12, Math.min(r.left + r.width / 2 - card.offsetWidth / 2, window.innerWidth - card.offsetWidth - 12)) + "px";
+  card.style.top = (window.scrollY + (below ? r.bottom + 10 : Math.max(64, r.top - card.offsetHeight - 10))) + "px";
+}
+document.addEventListener("mousedown", (e) => {
+  if (wordCard && !wordCard.contains(e.target) && !e.target.closest("#text span[data-w]")) closeWord();
+});
+// A paragraph counts as read once it has been the current one for a quarter of the
+// time it would take at this reader's pace: scrolling past is not reading.
+const spent = new Map();
+setInterval(() => {
+  if (document.hidden || window.__presence === "away" || window.__tapping || wordCard) return;
+  const p = tts.on ? paragraphs()[tts.par] : currentPar();
+  if (!p || p.tagName !== "P" || p.dataset.read) return;
+  const spans = [...p.querySelectorAll("span[data-w]:not(.math):not(.mathdisp):not(.codeword)")];
+  const t = (spent.get(p) || 0) + .5; spent.set(p, t);
+  if (t < Math.max(1.5, spans.length / Math.max(60, tts.wpm) * 60 * .25)) return;
+  countRead(p);
+}, 500);
+function countRead(p){
+  if (p.dataset.read) return;
+  p.dataset.read = "1";
+  const spans = [...p.querySelectorAll("span[data-w]:not(.math):not(.mathdisp):not(.codeword)")];
+  const seen = new Set(spans.map(s => cleanWord(s.innerText)).filter(w => w.length > 2));
+  window.__read.push([...seen].map(w => [w, (GLOSS[w] || {}).base || w]));
+}
+// After the test passage: which words slowed you down? Asked afterwards, so that
+// reading itself is not interrupted. Exact answers, from every reader, on the same words.
+function startTapping(){
+  window.__tapping = 1;
+  paragraphs().forEach(countRead);              // they have the whole passage in front of them now
+  document.documentElement.classList.add("tapping");
+  const c = document.querySelector("#text .recall"); if (c) c.remove();
+  document.querySelector("#end button").textContent = "Done";
+  const b = document.createElement("div");
+  b.id = "tapbar"; b.innerHTML = "<span><b>One last thing.</b> Tap any word that slowed you down, or that you weren\u2019t sure of. None is fine too.</span>";
+  const done = document.createElement("button"); done.textContent = "Done"; done.onclick = finishReading; b.append(done);
+  document.body.append(b); window.scrollTo({top: 0}); bumpLayout();
 }
 
 // ---------------- attention, progress, recall ----------------
@@ -1202,6 +1348,7 @@ document.addEventListener("keydown", (e) => {
       nudge("Highlight removed"); }
   }
   if (document.getElementById("help").open) return;      // Esc there just closes the card
+  if (e.key === "Escape" && wordCard){ closeWord(); return; }
   if (e.key === "f" || e.key === "F") toggleFocus();
   if (e.key === "?") document.getElementById("help").showModal();
   if (e.key === "Escape"){
@@ -1412,8 +1559,37 @@ function speakPar(i, startWord){
 """
 
 
+def _words_to_know(prose, gloss, memory, model, most=5):
+    """A short list to read BEFORE the chapter: words asked about earlier that come
+    up here again, then words the model expects to be hard and that this chapter
+    keeps using. Learning a text's key words first helps readers follow it, and
+    helps most when reading is hard work (Elleman et al. 2009)."""
+    from recorder import words as _words
+    count = {}
+    for w in map(_words.clean, prose):
+        if w in gloss:
+            b = gloss[w]["base"]
+            n, longest = count.get(b, (0, w))
+            count[b] = (n + 1, min(longest, w, key=len))
+    again = sorted((b for b in count if b in memory["active"]), key=lambda b: -count[b][0])[:most]
+    new = [b for b in sorted(count, key=lambda b: -hardness(count[b][1], model))
+           if gloss[count[b][1]].get("sure") and b not in memory["active"] and b not in memory["known"] and count[b][0] >= 2
+           and len(b) > 5][:most - len(again)] if model or not again else []
+
+    def row(b):
+        g = gloss[count[b][1]]
+        meaning = g["own"] or (g.get("special") if g.get("field") == "statistics" else "") or g.get("everyday") or g.get("special", "")
+        return (f"<div><b>{html.escape(b)}</b><span>{html.escape(meaning)}</span></div>")
+    if not (again or new):
+        return ""
+    return (f"<details class='know'{' open' if again else ''}><summary>Words to know first</summary>"
+            + ("<h5>You asked about these before</h5>" + "".join(map(row, again)) if again else "")
+            + ("<h5>This chapter uses these a lot</h5>" + "".join(map(row, new)) if new else "") + "</details>")
+
+
 def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
-               next_href=None, next_title=None, prefs=None, density=0.12, test=False):
+               next_href=None, next_title=None, prefs=None, density=0.12, test=False,
+               memory=None):
     """text/markdown file -> adaptive html page. Returns the output path.
     wpm: the reader's own measured pace (recorder computes it from their
     best-calibrated sessions); becomes the read-along default speed."""
@@ -1439,6 +1615,9 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
             buf = []
     if buf: parts.append("\n".join(buf))
     paragraphs = [p for p in parts if p.strip()]
+    memory = memory or {"active": set(), "known": set(), "own": {}, "lost": []}
+    from recorder import words as _words
+    gloss = {}                           # word on the page -> what its card says
 
     # ADAPTIVE THRESHOLD: mark the hardest ~12% of THIS document's words rather
     # than everything over a fixed score. As the personal model learns, which
@@ -1453,6 +1632,15 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
     d = min(0.30, max(0.02, density))          # share of words to mark at all
     cut_hard = scores[int((1 - d) * (len(scores) - 1))]
     cut_very = scores[int((1 - d / 3) * (len(scores) - 1))]
+
+    if not test:                         # the test passage gets no help: it is the measurement
+        for w in {_words.clean(w) for w in prose_words}:
+            g = _words.define(w)
+            base = g["base"] if g else w
+            if g or base in memory["own"]:
+                gloss[w] = {**(g or {"base": w}), "own": memory["own"].get(base, "")}
+    lost = [o.split() for o in memory["lost"]]
+    know = _words_to_know(prose_words, gloss, memory, model)
 
     widx = 0
     body = []
@@ -1496,7 +1684,7 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
             tag = {1: "h2", 2: "h2", 3: "h3"}[heading]
             par = par[m.end():]
 
-        words_html = []
+        words_html, lined = [], set()
         first_sentence = True          # skim mode leans on topic sentences
         par = re.sub(r"(?<!\*)\*(?!\*)\s*$", "", par)      # dangling emphasis markers
         # lift \(...\) and \[...\] out before the whitespace split, so an
@@ -1545,8 +1733,13 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
             if first_sentence and not heading: cls.append("lead")
             if not style and not heading:
                 h = hardness(w, model)
-                if h >= cut_very: cls.append("h3")
+                known = gloss.get(_words.clean(w), {}).get("base") in memory["known"]
+                if known: pass                       # she said she knows it: stop marking it
+                elif h >= cut_very: cls.append("h3")
                 elif h >= cut_hard: cls.append("h2")
+            base = gloss.get(_words.clean(w), {}).get("base")
+            if not heading and base in memory["active"] and base not in lined:
+                cls.append("tricky"); lined.add(base)       # asked about before: once a paragraph
             words_html.append(
                 f'<span data-w="{widx}"' + (f' class="{" ".join(cls)}"' if cls else "")
                 + f'>{html.escape(w)}</span>')
@@ -1555,6 +1748,12 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
                 first_sentence = False
         speak = ("" if heading else
                  '<button class="speak" title="Read aloud from here" aria-label="Read aloud from here">' + ICONS["speaker"] + '</button>')
+        if not heading and know:
+            body.append(know); know = ""             # just before the first paragraph
+        first = [re.sub(r"\s+", " ", w) for w in re.sub(r"[*`]", "", par).split()]
+        if not heading and any(len(o) >= 4 and first[:len(o)] == o for o in lost):
+            body.append("<div class='again'>This part slipped away last time. Go slowly, or let the "
+                        "voice read it to you.</div>")
         body.append(f"<{tag}>" + speak + " ".join(words_html) + f"</{tag}>")
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, os.path.basename(text_path) + ".adaptive.html")
@@ -1571,7 +1770,8 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
                  f"<title>{html.escape(os.path.basename(text_path))}</title>"
                  f"<style>{CSS}</style><script>const DEFAULT_WPM={int(wpm)};"
                  f"const DEFAULT_PROFILE={profile!r};"
-                 f"const PREFS={json.dumps(prefs or {})};const ICONS={json.dumps(ICONS)};{JS}</script></head>"
+                 f"const PREFS={json.dumps(prefs or {})};const ICONS={json.dumps(ICONS)};"
+                 f"const GLOSS={json.dumps(gloss, ensure_ascii=False).replace('<', chr(92) + 'u003c')};{JS}</script></head>"
                  f"<body class='{profile}'>"
                  "<div id='bar'><div id='modes' role='group' aria-label='Page layout'>"
                  "<button data-p='comfort'>Comfort</button><button data-p='focus'>Focus</button>"
@@ -1588,6 +1788,7 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
                  f"<button id='helpbtn' title='Help (?)' aria-label='Help'>{ICONS['help']}</button>"
                  "<button id='finish' title='Save and close'>Finish</button></div></div>"
                  "<dialog id='help'><h4>While you read</h4><dl>"
+                 "<dt>Tap a word</dt><dd>See what it means. The app remembers it for next time</dd>"
                  "<dt>Select text</dt><dd>Highlight it and write a note</dd>"
                  "<dt><kbd>M</kbd></dt><dd>Highlight the sentence you are on</dd>"
                  "<dt><kbd>N</kbd></dt><dd>Open your notes</dd>"
