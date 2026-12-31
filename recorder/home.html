@@ -264,8 +264,8 @@ function fail(text){ $("err").textContent = text || ""; $("err").hidden = !text;
 });
 
 // ---- look ----
-const MODES = [["comfort", "Comfort", "big and open, hard words marked"],
-               ["focus", "Focus", "like a book, nothing marked"],
+const MODES = [["comfort", "Comfort", "big and open, with breathing space"],
+               ["focus", "Focus", "like a book"],
                ["skim", "Skim", "opening sentences stand out"]];
 const BASE = {comfort:{size:22, lead:1.9, wsp:.16, font:'"Atkinson Hyperlegible",Verdana,sans-serif'},
               focus:{size:19, lead:1.65, wsp:0, font:"Georgia,serif"},
@@ -432,10 +432,12 @@ function finish(r){
   // when testing, the next thing is usually the next person
   $("nextperson").className = r.test ? "go" : "link"; $("again").className = r.test ? "link" : "go";
   $("nextperson").style.order = r.test ? -1 : 0;
-  const q = $("quality"); q.hidden = !r.tracking; q.className = "quality " + (r.tracking || "");
-  q.innerHTML = r.tracking === "good" ? ICONS.check : ICONS.help;
-  q.append(el("span", {textContent: r.tracking === "good" ? "The eye tracking passed its check, so this reading can be used for training."
-    : "The eye tracking didn’t pass its check, so this reading won’t be used for training. More light on the face and sitting a little closer usually helps."}));
+  const q = $("quality"), voice = r.followed !== null && r.followed !== undefined, ok = r.tracking === "good" || (voice && r.followed >= .5);
+  q.hidden = !r.tracking; q.className = "quality " + (ok ? "good" : "poor"); q.innerHTML = ok ? ICONS.check : ICONS.help;
+  q.append(el("span", {textContent: voice
+    ? "Your eyes were with the voice " + Math.round(r.followed * 100) + "% of the time. The parts you read and the words you tapped are saved, so this reading counts."
+    : r.tracking === "good" ? "The eye tracking passed its check, so this reading counts, along with any words you tapped."
+    : "The dots were off, so the camera part of this reading is left out. The parts you read and the words you tapped still count. With Read along on, the app doesn’t need the dots."}));
   $("hard").replaceChildren(...["Very easy", "Easy", "In between", "Hard", "Very hard"].map((t, i) => {
     const input = el("input", {type:"radio", name:"hard"});
     input.onchange = () => post("/rate", {sid:r.sid, value:i + 1}).catch(e => toast(e.message));

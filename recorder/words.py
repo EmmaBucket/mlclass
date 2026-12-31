@@ -168,6 +168,17 @@ def lost_parts(conn, user_id):
     return [k for k, (c, a) in latest.items() if k and (c == 0 or a == "said aloud: partly")]
 
 
+def drifted_parts(conn, user_id):
+    """Opening words of every part where, the last time the voice read it, the eyes
+    were moving to something else (see follow.py)."""
+    latest = {}
+    for value, in conn.execute("""SELECT value FROM events e JOIN sessions s USING(session_id)
+            WHERE s.user_id = ? AND e.kind = 'part' ORDER BY e.session_id, e.t_ms""", (user_id,)):
+        part = json.loads(value)
+        latest[part["opening"]] = part["away"]
+    return [k for k, away in latest.items() if k and away]
+
+
 def for_page(conn, user_id):
     mem = memory(conn, user_id)
     own = dict(conn.execute("SELECT base, meaning FROM word_memory WHERE user_id = ? AND meaning IS NOT NULL",
@@ -175,7 +186,7 @@ def for_page(conn, user_id):
     known = {b for b, in conn.execute("SELECT base FROM word_memory WHERE user_id = ? AND known_at IS NOT NULL",
                                       (user_id,))} - {b for b, m in mem.items() if m["active"]}
     return {"active": {b for b, m in mem.items() if m["active"]}, "known": known, "own": own,
-            "lost": lost_parts(conn, user_id)}
+            "lost": lost_parts(conn, user_id), "drift": drifted_parts(conn, user_id)}
 
 
 # -------------------------------------------------------------------- pattern

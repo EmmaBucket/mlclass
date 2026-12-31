@@ -13,6 +13,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from recorder import _env  # noqa: E402,F401  -- re-launches in the mlclass env if needed
 import os
+import json
 import statistics
 import sys
 import webbrowser
@@ -183,7 +184,13 @@ def build(user_id=1):
         notes_html += (f"<details class='more'><summary>Show {len(cards) - 4} more</summary>"
                        + "".join(cards[4:]) + "</details>")
 
-    from recorder import personalize, words
+    from recorder import follow, personalize, words
+    follow.backfill(conn, user_id)
+    got = [json.loads(v) for v, in conn.execute("""SELECT value FROM events e JOIN sessions s USING(session_id)
+           WHERE s.user_id = ? AND e.kind = 'followed' ORDER BY e.session_id DESC LIMIT 5""", (user_id,))]
+    got = [g["share"] for g in got if g["share"] is not None]
+    follow_html = (f"<p>With the voice on, your eyes were with it <b>{got[0]:.0%}</b> of the time last session"
+                   + (f" ({statistics.mean(got):.0%} over the last {len(got)})" if len(got) > 1 else "") + ".</p>") if got else ""
     mem = words.memory(conn, user_id)
     own = dict(conn.execute("SELECT base, meaning FROM word_memory WHERE user_id = ?", (user_id,)).fetchall())
 
@@ -247,12 +254,12 @@ def build(user_id=1):
                                WHERE s.user_id=? AND e.kind='layout'""", (user_id,)).fetchone()[0]
     adapt_html = (
         "<table><tr><th>what</th><th>how it adapts</th></tr>"
-        f"<tr><td>which words are marked</td><td>your own dwell data, refit after every "
+        f"<tr><td>what counts as hard</td><td>your own dwell data, refit after every "
         f"well-calibrated session ({pm['weight_you']:.0%} you)</td></tr>" if pm else
         "<table><tr><th>what</th><th>how it adapts</th></tr>"
-        "<tr><td>which words are marked</td><td>general model until you have enough tracked reading</td></tr>")
+        "<tr><td>what counts as hard</td><td>general model until you have enough tracked reading</td></tr>")
     adapt_html += (
-        f"<tr><td>how many words are marked</td><td>follows your mode usage &mdash; more time in "
+        f"<tr><td>how many words count as hard</td><td>follows your mode usage &mdash; more time in "
         f"Focus means a calmer Comfort</td></tr>"
         f"<tr><td>read-along speed</td><td>your measured pace, then whatever you set "
         f"({prefs.get('wpm') or 'measured'} wpm)</td></tr>"
@@ -326,7 +333,7 @@ details > :last-child {{ margin-bottom:24px; }}
 <h2>Behind the scenes</h2>
 <details><summary>How the pages adapt to you</summary>
 <div class="wide">{adapt_html.replace("<p class='caveat'>", "</div><p class='caveat'>", 1)}
-<h3>Which words get marked</h3>
+<h3>What the page expects to be hard</h3>{follow_html}
 {pstate_html}</details>
 
 <details><summary>How you read in each layout</summary>

@@ -321,10 +321,10 @@ def _protect_math(par):
 def _state_line(model):
     """One line telling the reader how much of this page is tuned to them."""
     if not model:
-        return "Which words get marked: the general model, until you have tapped some words for help."
+        return "What the page expects to be hard: the general model, until you have tapped some words for help."
     how = [f"{model['taps']} words you tapped"] if model.get("taps") else []
     how += [f"{model['n_words']:,} words followed by the camera"] if model.get("n_words") else []
-    return (f"Which words get marked: <b>{model['weight_you']:.0%} learned from you</b> "
+    return (f"What the page expects to be hard: <b>{model['weight_you']:.0%} learned from you</b> "
             f"({' and '.join(how)}).")
 
 
@@ -467,7 +467,7 @@ body.skim figure.fig img { opacity:1; }
 body.focusing #text p, body.focusing #text pre { opacity:.28; transition:opacity .5s; }
 body.focusing #text p.here, body.focusing #text pre.here { opacity:1; }
 /* words asked about before: findable, not shouting. The text itself is never changed */
-#text .tricky { text-decoration:underline dotted var(--accent) 2px; text-underline-offset:.22em; }
+#text .tricky { text-decoration:underline dotted var(--ink-muted) 1.5px; text-underline-offset:.22em; }
 #text p span[data-w]:not(.math):not(.codeword) { cursor:help; }
 :root[data-test]:not(.tapping) #text p span[data-w] { cursor:auto; }
 #text .asked { background:var(--accent-soft); border-radius:4px; }
@@ -584,10 +584,20 @@ body.notes-open #text, body.text-open #text { margin-right:336px; }
 #textpanel .meta { margin-top:14px; font-size:12px; color:var(--ink-muted); line-height:1.45; }
 
 /* ===== MODE TREATMENTS (typography itself lives in the custom properties) ===== */
-body.comfort .h2 { letter-spacing:.045em; font-weight:600; }
-body.comfort .h3 { letter-spacing:.09em; font-weight:700; background:var(--accent-soft); border-radius:3px; }
-body.comfort .b { background:var(--emph); padding:0 2px; border-radius:3px; }
-body.focus .h2, body.focus .h3 { letter-spacing:normal; font-weight:inherit; background:none; }
+/* COMFORT TREATS EVERY WORD THE SAME. It used to make the words the model expected
+   to be hard bold and tinted. The reader's own verdict was that everything else then
+   looked skippable, and that is what highlighting does: emphasis on some of the
+   text cuts re-reading of the rest (Yeari et al. 2017). The model still helps, but by
+   giving hard PASSAGES more air (.step) -- help that lands on every word in them. */
+.step { display:none; }
+body.comfort .step { display:block; height:.7em; }
+/* parts passed over, or read while the eyes were elsewhere: a mark in the margin only */
+#text p.missed:not(.here)::before { content:""; position:absolute; left:-18px; top:.35em; bottom:.35em;
+                       border-left:3px dotted var(--ink-muted); opacity:.6; }
+#gaps { margin:44px 0 0; padding:20px 22px; border-radius:14px; background:var(--sunken); font:17px/1.5 var(--ui); letter-spacing:0; word-spacing:0; }
+#gaps b { display:block; font-weight:600; font-size:19px; } #gaps button { display:block; width:100%; text-align:left; margin-top:8px;
+        padding:11px 14px; min-height:46px; border:1px solid var(--line-strong); border-radius:10px; background:var(--surface); color:var(--ink); font:16px/1.4 var(--ui); cursor:pointer; }
+#gaps button:hover { border-color:var(--accent); } #gaps button.quiet { border-color:transparent; background:none; color:var(--ink-muted); }
 body.skim #text p span[data-w] { color:var(--ink-dim); }
 body.skim #text p span.lead { color:var(--ink); font-weight:500; }
 body.skim #text p span.b { color:var(--ink); }
@@ -879,8 +889,6 @@ function tapWord(sp){
   field.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter"){ e.preventDefault(); save(); } if (e.key === "Escape") closeWord(); };
   row.append(write, btn("I know this one", () => {
     tell("known", w, g.base); recallWord(g.base, false);
-    for (const o of document.querySelectorAll("#text span.h2, #text span.h3"))
-      if ((GLOSS[cleanWord(o.innerText)] || {}).base === g.base) o.classList.remove("h2", "h3");
     bumpLayout(); closeWord(); }));
   card.append(...parts, field, row);
   document.body.append(card);
@@ -896,6 +904,7 @@ document.addEventListener("mousedown", (e) => {
 const spent = new Map();
 setInterval(() => {
   if (document.hidden || window.__presence === "away" || window.__tapping || wordCard) return;
+  shareTime(.5); updateGaps();
   const p = tts.on ? paragraphs()[tts.par] : currentPar();
   if (!p || p.tagName !== "P" || p.dataset.read) return;
   const spans = [...p.querySelectorAll("span[data-w]:not(.math):not(.mathdisp):not(.codeword)")];
@@ -909,6 +918,64 @@ function countRead(p){
   const spans = [...p.querySelectorAll("span[data-w]:not(.math):not(.mathdisp):not(.codeword)")];
   const seen = new Set(spans.map(s => cleanWord(s.innerText)).filter(w => w.length > 2));
   window.__read.push([...seen].map(w => [w, (GLOSS[w] || {}).base || w]));
+}
+// ---------------- parts that slipped past ----------------
+// A gap is a paragraph BETWEEN two you read that never got the time to be read, or one
+// the voice read while your eyes were elsewhere (the recorder says so: setDrift).
+// Time on screen is shared over everything visible, by length, so reading a full
+// screen without scrolling does not make the lower half look skipped.
+const chance = new Map(), drifted = new Set();
+let gapsOffered = false, gapsClosed = false;
+const wordsIn = (p) => p.querySelectorAll("span[data-w]").length;
+const enough = (p) => p.dataset.read || (chance.get(p) || 0) >= wordsIn(p) / Math.max(60, tts.wpm) * 60 * .25;
+function shareTime(sec){
+  const vis = tts.on ? [paragraphs()[tts.par]].filter(Boolean) : paragraphs().filter(p => {
+    const r = p.getBoundingClientRect(); return r.bottom > 80 && r.top < window.innerHeight - 40; });
+  const total = vis.reduce((n, p) => n + wordsIn(p), 0) || 1;
+  for (const p of vis) chance.set(p, (chance.get(p) || 0) + sec * wordsIn(p) / total);
+}
+function findGaps(){
+  const ps = paragraphs(), ok = ps.map(enough), first = ok.indexOf(true), last = ok.lastIndexOf(true);
+  return ps.map((p, i) => [p, i]).filter(([p, i]) => wordsIn(p) >= 15 && (drifted.has(p) || (i > first && i < last && !ok[i])));
+}
+const opening = (p, n) => [...p.querySelectorAll("span[data-w]")].slice(0, n || 9).map(e => e.innerText.trim()).join(" ");
+window.setDrift = function(i, away){
+  const p = paragraphs()[i]; if (!p) return "";
+  away ? drifted.add(p) : drifted.delete(p); updateGaps(); return opening(p);
+};
+function updateGaps(){
+  if (document.documentElement.dataset.test) return;                 // the test page stays plain
+  const gaps = findGaps(), set = new Set(gaps.map(g => g[0]));
+  for (const p of paragraphs()) p.classList.toggle("missed", set.has(p));
+  const key = gapsClosed ? "" : gaps.map(g => g[1]).join(), old = document.getElementById("gaps");
+  if ((old ? old.dataset.key : "") === key) return;
+  if (old) old.remove();
+  if (key){
+    const card = document.createElement("div"), b = document.createElement("b"), d = document.createElement("div");
+    card.id = "gaps"; card.dataset.key = key; b.textContent = "Before you go"; 
+    d.textContent = gaps.length === 1 ? "This part may have slipped past you." : "These parts may have slipped past you.";
+    card.append(b, d);
+    for (const [p, i] of gaps.slice(0, 4)){
+      const go = document.createElement("button"); go.textContent = opening(p, 10) + " \u2026";
+      go.onclick = () => { report("gaps", "went back"); drifted.delete(p);
+        if (tts.on || gapsOffered) startFrom(i);
+        else { p.scrollIntoView({block:"center", behavior:"smooth"}); p.classList.add("resume"); setTimeout(() => p.classList.remove("resume"), 2600); } };
+      card.append(go);
+    }
+    const no = document.createElement("button"); no.className = "quiet"; no.textContent = "I\u2019m fine, carry on";
+    no.onclick = () => { report("gaps", "carried on"); gapsClosed = true; const roll = tts.on && gapsOffered; updateGaps(); if (roll) goNext(); };
+    card.append(no);
+    (document.getElementById("next") || document.getElementById("end")).before(card);
+  }
+  bumpLayout();
+}
+function offerGaps(){                     // the voice is about to turn the page: say so once, never get stuck
+  updateGaps();
+  const card = document.getElementById("gaps");
+  if (!card || gapsOffered || prefOn("prompts_off")) return false;
+  gapsOffered = true; clearHi(); card.scrollIntoView({block:"center", behavior:"smooth"});
+  tts.timer = setTimeout(goNext, 20000);
+  return true;
 }
 // After the test passage: which words slowed you down? Asked afterwards, so that
 // reading itself is not interrupted. Exact answers, from every reader, on the same words.
@@ -933,6 +1000,7 @@ function startTapping(){
 //   3. a short recall prompt at section boundaries -- retrieval, not re-reading,
 //      is what actually keeps attention and memory alive
 function currentPar(){
+  if (tts.on && paragraphs()[tts.par]) return paragraphs()[tts.par];     // the voice knows exactly
   const mid = window.innerHeight * 0.42;
   let best = null, bestD = 1e9;
   for (const p of document.querySelectorAll("#text p, #text pre")){
@@ -1499,12 +1567,21 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "ArrowRight" && (e.metaKey || e.altKey)) goNext();
 });
 
+// The page used to glide on almost every word to hold the voice mid-screen. Text
+// that never stands still is hard to hold on to, and it hid up/down eye movement
+// from the camera. Now it stands still for several lines, then moves once.
+function keepInView(span){
+  const r = span.getBoundingClientRect(), h = window.innerHeight;
+  if (r.top > h * .22 && r.bottom < h * .66) return;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  window.scrollBy({top: r.top - h * .28, behavior: still ? "auto" : "smooth"});
+}
 function speakPar(i, startWord){
   const pars = paragraphs();
   const myGen = tts.gen;
   if (!tts.on || i >= pars.length) {
     // finished the chapter while reading aloud -> roll straight into the next
-    if (tts.on && i >= pars.length && document.getElementById("next")) { goNext(); return; }
+    if (tts.on && i >= pars.length && document.getElementById("next")) { if (!offerGaps()) goNext(); return; }
     stopTTS(); return;
   }
   tts.par = i;
@@ -1535,7 +1612,7 @@ function speakPar(i, startWord){
                     for (const el of document.querySelectorAll(".here")) el.classList.remove("here");
                     pars[i].classList.add("here");     // spotlight follows the voice
                   }
-                  spans[k].scrollIntoView({block:"center", behavior:"smooth"});
+                  keepInView(spans[k]);
                   publishSpoken(spans[k]); }
   };
   // a short breath between paragraphs: continuous speech with no pauses is a
@@ -1557,6 +1634,22 @@ function speakPar(i, startWord){
   speechSynthesis.speak(u);
 }
 """
+
+
+def _steps(spans, heavy, size=44, tail=18):
+    """Give a long paragraph a breathing space at the end of a sentence, sooner when
+    the passage is hard: a hard word counts double. Nothing is moved, cut or
+    emphasised, so no word looks more important than another."""
+    text = [html.unescape(re.sub(r"<[^>]+>", "", s)).strip() for s in spans]
+    out, load = [], 0
+    for i, s in enumerate(spans):
+        out.append(s)
+        load += 2 if i in heavy else 1
+        if (load >= size and len(spans) - i - 1 >= tail and re.search(r"[.!?][\"\u201d')]?$", text[i])
+                and re.match(r"[\"\u201c'(]?[A-Z]", text[i + 1]) and not re.search(r"\b(?:al|vs|Fig|Dr|Eq|e\.g|i\.e)\.$", text[i])):
+            out.append("<span class='step' aria-hidden='true'></span>")
+            load = 0
+    return out
 
 
 def _words_to_know(prose, gloss, memory, model, most=5):
@@ -1615,14 +1708,13 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
             buf = []
     if buf: parts.append("\n".join(buf))
     paragraphs = [p for p in parts if p.strip()]
-    memory = memory or {"active": set(), "known": set(), "own": {}, "lost": []}
+    memory = memory or {"active": set(), "known": set(), "own": {}, "lost": [], "drift": []}
     from recorder import words as _words
     gloss = {}                           # word on the page -> what its card says
 
-    # ADAPTIVE THRESHOLD: mark the hardest ~12% of THIS document's words rather
-    # than everything over a fixed score. As the personal model learns, which
-    # words fall in that 12% changes -- but the amount of marking stays steady,
-    # so a dense chapter is not a sea of highlights and an easy one is not bare.
+    # ADAPTIVE THRESHOLD: "hard" is the hardest ~12% of THIS document's words, not
+    # everything over a fixed score. The words themselves are never marked; they
+    # decide how soon a long paragraph gets a breathing space (see _steps).
     prose_words = []
     for par in paragraphs:
         if par.lstrip().startswith("```"):
@@ -1631,7 +1723,6 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
     scores = sorted(hardness(w, model) for w in prose_words if len(w) > 2) or [0.6, 0.75]
     d = min(0.30, max(0.02, density))          # share of words to mark at all
     cut_hard = scores[int((1 - d) * (len(scores) - 1))]
-    cut_very = scores[int((1 - d / 3) * (len(scores) - 1))]
 
     if not test:                         # the test passage gets no help: it is the measurement
         for w in {_words.clean(w) for w in prose_words}:
@@ -1640,6 +1731,7 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
             if g or base in memory["own"]:
                 gloss[w] = {**(g or {"base": w}), "own": memory["own"].get(base, "")}
     lost = [o.split() for o in memory["lost"]]
+    drift = [o.split() for o in memory.get("drift", [])]
     know = _words_to_know(prose_words, gloss, memory, model)
 
     widx = 0
@@ -1684,7 +1776,7 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
             tag = {1: "h2", 2: "h2", 3: "h3"}[heading]
             par = par[m.end():]
 
-        words_html, lined = [], set()
+        words_html, lined, heavy = [], set(), set()
         first_sentence = True          # skim mode leans on topic sentences
         par = re.sub(r"(?<!\*)\*(?!\*)\s*$", "", par)      # dangling emphasis markers
         # lift \(...\) and \[...\] out before the whitespace split, so an
@@ -1734,9 +1826,7 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
             if not style and not heading:
                 h = hardness(w, model)
                 known = gloss.get(_words.clean(w), {}).get("base") in memory["known"]
-                if known: pass                       # she said she knows it: stop marking it
-                elif h >= cut_very: cls.append("h3")
-                elif h >= cut_hard: cls.append("h2")
+                if h >= cut_hard and not known: heavy.add(len(words_html))
             base = gloss.get(_words.clean(w), {}).get("base")
             if not heading and base in memory["active"] and base not in lined:
                 cls.append("tricky"); lined.add(base)       # asked about before: once a paragraph
@@ -1754,6 +1844,11 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
         if not heading and any(len(o) >= 4 and first[:len(o)] == o for o in lost):
             body.append("<div class='again'>This part slipped away last time. Go slowly, or let the "
                         "voice read it to you.</div>")
+        elif not heading and any(len(o) >= 4 and first[:len(o)] == o for o in drift):
+            body.append("<div class='again'>Your eyes wandered off around here last time. "
+                        "It may be worth a second look.</div>")
+        if not heading:
+            words_html = _steps(words_html, heavy)
         body.append(f"<{tag}>" + speak + " ".join(words_html) + f"</{tag}>")
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, os.path.basename(text_path) + ".adaptive.html")

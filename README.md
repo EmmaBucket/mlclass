@@ -15,7 +15,7 @@ Repository: https://github.com/EmmaBucket/mlclass
 | While you read | What happens |
 |---|---|
 | **Adaptive page** | Any web chapter or local text file is rebuilt with accessibility-informed typography: measured line lengths (62 characters, not 38 by accident — see *lessons*), generous spacing, the author's own headings and bold preserved, code blocks and equations rendered properly (`\beta_0` → β₀, spoken as "beta zero"). |
-| **Three reading modes** | *Comfort* (spacing + difficulty marks), *Focus* (calm, dense, no marks), *Skim* (topic sentences stay sharp, the rest recedes). Your choice is remembered. |
+| **Three reading modes** | *Comfort* (big and open, long paragraphs get breathing space, sooner where the text is hard), *Focus* (calm and dense), *Skim* (topic sentences stay sharp, the rest recedes). Your choice is remembered. |
 | **Text controls** | Size, line spacing, line length, word and letter spacing — per mode, saved, restored, with a one-click reset. Light and dark themes with computed WCAG contrast (11:1 body text in both). |
 | **Read-along** | The browser's own speech engine reads at the pace *your* eyes were measured to read, with karaoke highlighting, resume-where-you-stopped, and per-paragraph start buttons. Pauses when you look down at your notes; resumes when you look back. |
 | **Highlight → note → study sheet** | Drag to highlight a sentence, tag it (question / definition / important / to-do), write a note whenever. At the end you get Markdown and a printable PDF that separates *what the text said* from *what you thought*. |
@@ -68,6 +68,7 @@ These are the findings I'm proudest of, because each one was a confident-looking
 - **Read-aloud support** has the strongest evidence of anything in the app. For students with reading disabilities the average effect on comprehension is *d* = 0.35, 95% CI 0.14–0.56 ([Wood et al., 2018](https://pubmed.ncbi.nlm.nih.gov/28112580/)). For readers in general the gain appears only when the voice sets the pace (*g* = 0.41) and not when reading is self-paced (*g* = 0.06) ([Clinton-Lisell, 2023](https://files.eric.ed.gov/fulltext/EJ1403866.pdf)). Highlighting the spoken word added nothing measurable over the voice alone in 8–12-year-olds ([Keelor et al., 2023](https://pubmed.ncbi.nlm.nih.gov/37119436/)); it is kept because it holds your place.
 - **Letter and word spacing** has mixed evidence. It helped in [Zorzi et al., 2012](https://pubmed.ncbi.nlm.nih.gov/22665803/) and, in 24 university students with dyslexia, improved accuracy ([Sjoblom et al., 2016](https://eric.ed.gov/?id=EJ1120026)), but wider letters *without* wider word gaps slowed children down ([Galliussi et al., 2020](https://pubmed.ncbi.nlm.nih.gov/32172467/)). So Comfort widens the word gaps by default, and the letter-spacing slider now widens them along with the letters.
 - **Short lines** (2–3 words) made struggling high-school readers 27% faster in one study ([Schneps et al., 2013a](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0071161)); in a second, only some benefited and stronger decoders did better with long lines ([2013b](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0075634)). It is a switch to try, not a default.
+- **ADHD: less eye movement, and short prompts.** Students with ADHD understood more when words appeared one at a time in one spot; readers without ADHD found that harder ([Moussaoui et al., 2025](https://doi.org/10.1017/s1355617725101628)). So it could only ever be a choice, and it is not built yet. Only the abstract was read.
 - **Dyslexia fonts** (OpenDyslexic, Dyslexie) show no benefit: *g* = −0.04, 95% CI −0.15 to 0.07, across 15 studies of children ([Azzarello et al., 2026](https://strathprints.strath.ac.uk/97732/)) — so they are not offered. The stack tries Atkinson Hyperlegible, falls back to Verdana.
 - **"Bionic" bolding of word beginnings** has no measured speed benefit ([Snell, 2024](https://pubmed.ncbi.nlm.nih.gov/38723450/)); an early Skim mode did exactly this and was replaced with topic-sentence emphasis.
 - **Coloured overlays** for "scotopic sensitivity" are not supported by the ophthalmology literature; a warm off-white background is offered as a comfort preference, not a treatment.
@@ -118,6 +119,22 @@ Taps are used because they are exact; the camera is off by about three lines of 
 
 In a simulation with pretend readers, learning the *pattern* (word length and rarity) improved the choice of words to mark by only 0 to 2 points. Remembering the exact words added up to 8 more for readers whose trouble is rare words, which the general model handles worst (46% to 55% overall). For the other two kinds of reader the general model was already good (82% and 94%), and remembering words did not improve it: by 100 taps it was 2 points lower. Whether any of this improves comprehension for real readers has not been tested.
 
+### It follows your eyes by the voice
+
+While the voice reads, the app knows exactly where on the page you should be. So instead of asking "which pixel are you looking at?" (which needs nine calibration dots and fails if one goes wrong), it asks "are your eyes moving with the text?". That needs no dots, and works wherever the camera is, as long as it can see your eyes.
+
+Tested on one real session (one reader, bright room, glasses, dots off by 265 px): over 20-second stretches it told real following from mismatched eyes and voice 99% of the time (AUC). Calibrating from the voice also cut the sideways error from 285 to 151 px on words it had not learned from yet. That is still not word-level, and reading **without** the voice has not been tested this way.
+
+What the page does with it:
+
+- a paragraph the voice read while your eyes were elsewhere, or that you scrolled past, gets a dotted line in the margin;
+- before the chapter ends, those parts are offered once more ("These parts may have slipped past you");
+- the next time you open the text, a note sits above the parts where your eyes wandered off.
+
+### Every word looks the same
+
+Comfort used to make the words the model expected to be hard bold and tinted. It made the rest look skippable, so that is gone. [Yeari et al. (2017)](https://doi.org/10.1111/1467-9817.12072) found that highlighting some information cuts re-reading of the rest, and bolding parts of words did not speed up reading in [Snell (2024)](https://doi.org/10.1016/j.actpsy.2024.104304) or change eye movements in [Beelders (2025)](https://doi.org/10.3390/jemr18050049). The model now decides how soon a long paragraph gets a breathing space. That last part is a design choice; no study was found that tests it.
+
 ### Testing with other people
 
 1. Click the name at the top right and choose **Add a reader…**. A nickname or initials is enough. The box lists what the camera saves, so each person can be told before they agree.
@@ -156,6 +173,7 @@ recorder/
   calibrate.py     9-point polynomial gaze calibration
   db.py            SQLite schema (users, sessions, samples, words, events, notes, checks, settings)
   personalize.py   per-reader difficulty model with shrinkage toward the GECO prior
+  follow.py        are the eyes with the voice? needs no dots
   words.py         the word memory: meanings, what needed help, when to let a word go
   progress.py      your reading profile (HTML)
   notes_pdf.py     printable study sheets (Chrome print-to-PDF)

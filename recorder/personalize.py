@@ -46,6 +46,16 @@ PRIOR_STRENGTH = 3000.0   # how many of your words it takes to half-outweigh GEC
 def collect(conn, user_id):
     """One row per (session, word) the reader actually looked at: text features
     plus how long they dwelled. Only from well-calibrated sessions."""
+    # While the voice reads, IT sets the pace: how long the eyes stay on a word then
+    # says how long the voice took, not how hard the word was. Half of what this used
+    # to learn from was that. (Such sessions still count: see follow.py and words.py.)
+    conn.execute("CREATE TEMP TABLE IF NOT EXISTS voiced(session_id, a, b)")
+    conn.execute("DELETE FROM voiced")
+    for sid, in conn.execute("SELECT DISTINCT session_id FROM events WHERE kind = 'tts'").fetchall():
+        marks = conn.execute("SELECT t_ms, value FROM events WHERE session_id = ? AND kind = 'tts' ORDER BY t_ms", (sid,)).fetchall()
+        for (a, v), b in zip(marks, [m[0] for m in marks[1:]] + [1e15]):
+            if json.loads(v or "{}").get("on"):
+                conn.execute("INSERT INTO voiced VALUES (?, ?, ?)", (sid, a, b))
     rows = conn.execute("""
         SELECT w.word,
                COUNT(*) * 1000.0 / COALESCE(se.camera_fps, 30) AS dwell_ms,
@@ -57,6 +67,8 @@ def collect(conn, user_id):
               -- after a test the reader hunts for words to tap: that is not reading
               AND sa.t_ms < COALESCE((SELECT MIN(e.t_ms) FROM events e WHERE
                                       e.session_id = se.session_id AND e.kind = 'tapping'), 1e15)
+              AND NOT EXISTS (SELECT 1 FROM voiced v WHERE v.session_id = sa.session_id
+                              AND sa.t_ms >= v.a AND sa.t_ms < v.b)
               AND w.right - w.left > 0                       -- skip legacy junk rows
               AND COALESCE(se.data_quality, '') = ''         -- and skip broken sessions
         GROUP BY sa.session_id, sa.word_index

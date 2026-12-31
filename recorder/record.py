@@ -32,7 +32,7 @@ import pyautogui
 
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from recorder import db, features, calibrate, screens, words
+from recorder import db, features, calibrate, follow, screens, words
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reading.db")
 
@@ -552,7 +552,7 @@ def try_again(err, screen_w, screen_h, theme):
     cv2.namedWindow(win, cv2.WND_PROP_FULLSCREEN)
     cv2.setWindowProperty(win, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
     page = screens.message_page(screen_w, screen_h, "That wasn\u2019t steady enough",
-                                "More light on your face and sitting a little closer usually fixes it.",
+                                "You can also carry on: if you use Read along, the app learns from the voice instead.",
                                 "Space  try again          Return  carry on anyway", theme)
     while True:
         cv2.imshow(win, page)
@@ -1133,7 +1133,7 @@ class WordIndex:
 
 
 # ---------------------------------------------------------------------- main
-RECORDER_VERSION = "v29: remembers the words and parts that were hard"
+RECORDER_VERSION = "v30: follows the eyes by the voice, treats every word the same"
 
 
 def main():
@@ -1171,7 +1171,7 @@ def main():
     p = resolve_text.prefs
     print(f"your settings: mode {resolve_text.profile}, "
           f"{p.get('wpm') or pick_text.wpm} wpm, voice {p.get('voice') or 'best available'}, "
-          f"marking {resolve_text.density:.0%} of words")
+          f"hardest {resolve_text.density:.0%} of words set the pace of the breaks")
     if resolve_text.model:
         print(f"word difficulty: {resolve_text.model['weight_you']:.0%} learned from "
               f"your own reading ({resolve_text.model['n_words']:,} words)")
@@ -1326,6 +1326,21 @@ def main():
     away_state = False
     word_offset = 0                  # keeps word_index unique across chapters
     tap_started = []
+    eyes = follow.Follow()           # are the eyes with the voice? needs no dots
+    part_now, part_from = None, 0    # paragraph the voice is on, and where its words start
+
+    def judge_part():
+        """Tell the page, and remember, whether the eyes were with the paragraph just read."""
+        nonlocal part_from
+        said, part_from = eyes.pairs[part_from:], len(eyes.pairs)
+        verdict = eyes.paragraphs(said).get(part_now)
+        if verdict is None or follow.LOST <= verdict < follow.IN_STEP:
+            return                       # too short, or too close to call
+        away = verdict < follow.LOST
+        opening = browser.execute_script("return window.setDrift ? window.setDrift(arguments[0], arguments[1]) : ''",
+                                         part_now, away)
+        db.add_event(conn, sid, t_last[0], "part", json.dumps({"opening": opening, "step": verdict, "away": away}))
+    t_last = [0.0]
 
     def poll_page(t_ms):
         """Read what the page is doing (scroll, mode, voice, marks, prefs, chapter)
@@ -1333,7 +1348,8 @@ def main():
         nonlocal prefs_state, recall_state, page_href, word_offset, word_map, word_index
         nonlocal scroll_y, profile, tts_state, attention, att_cand, att_cand_since
         nonlocal last_flip, marks_state, layout_seen, offer_state, spoken_state
-        nonlocal recall_saved, typo_state, help_saved, read_saved
+        nonlocal recall_saved, typo_state, help_saved, read_saved, part_now, part_from
+        t_last[0] = t_ms
         try:
             (sy, prof, tts, marks, href, recall,
              prefs_json, layout_n, offer, spoken, helped, read, tapping) = browser.execute_script(
@@ -1361,6 +1377,12 @@ def main():
             if spoken and spoken != spoken_state:
                 spoken_state = spoken      # ground truth for where she is looking
                 db.add_event(conn, sid, t_ms, "spoken", spoken)
+                if cap is not None:
+                    v = json.loads(spoken)
+                    eyes.voice(t_ms, v["x"] + off_x, v["y"] - float(sy or 0) + off_y, v["par"])
+                    if v["par"] != part_now:         # a paragraph is finished: were the eyes there?
+                        judge_part()
+                        part_now = v["par"]
             if offer and offer != offer_state:
                 offer_state = offer
                 try:
@@ -1406,6 +1428,7 @@ def main():
                 # reader moved to the next chapter: the old word
                 # map describes a page that is no longer on screen.
                 page_href = href
+                part_now, part_from = None, len(eyes.pairs)
                 layout_seen = 0
                 new_map = read_word_map(browser)   # re-installs the scroller
                 word_offset += len(word_map)
@@ -1442,26 +1465,33 @@ def main():
             # Tuned by replaying her real sessions: this took the
             # note-taking session from 51 state changes / 27.6% of the
             # session dimmed to 9 changes / 13.5%.
-            if (not away_state and span > 8_000 and base_span > 60_000
-                    and len(on_text) >= 60
-                    and t_ms - back_at > SETTLE_MS
-                    and t_ms - last_flip > COOLDOWN_MS):
-                base = sum(h for _, h in on_text_base) / len(on_text_base)
-                cur = sum(h for _, h in on_text) / len(on_text)
-                if base > 0.02:
-                    want = ("low" if cur < 0.55 * base else
-                            "ok" if cur > 0.80 * base else attention)
-                    if want != att_cand:
-                        att_cand, att_cand_since = want, t_ms
-                    elif (want != attention
-                          and t_ms - (att_cand_since or t_ms) > HOLD_MS):
-                        attention = want
-                        last_flip = t_ms
-                        browser.execute_script(
-                            "window.setAttention && window.setAttention(arguments[0]);",
-                            attention)
-                        db.add_event(conn, sid, t_ms, "attention",
-                                     f"{attention} (now {cur:.2f} vs base {base:.2f})")
+            # With the voice on there is a better question, one that needs no dots:
+            # are the eyes moving with it (follow.py)? The old rule is for silent reading.
+            voice_on = json.loads(tts_state or "{}").get("on")
+            want, why, hold = None, "", HOLD_MS
+            if not away_state and t_ms - back_at > SETTLE_MS and t_ms - last_flip > COOLDOWN_MS:
+                if voice_on:
+                    step = eyes.in_step(t_ms)
+                    if step is not None:
+                        want = "low" if step < follow.LOST else "ok" if step >= follow.IN_STEP else attention
+                        why, hold = f"in step {step:.2f}", 6_000          # the window is already 20 s long
+                elif span > 8_000 and base_span > 60_000 and len(on_text) >= 60:
+                    base = sum(h for _, h in on_text_base) / len(on_text_base)
+                    cur = sum(h for _, h in on_text) / len(on_text)
+                    if base > 0.02:
+                        want = ("low" if cur < 0.55 * base else
+                                "ok" if cur > 0.80 * base else attention)
+                        why = f"now {cur:.2f} vs base {base:.2f}"
+            if why:
+                if want != att_cand:
+                    att_cand, att_cand_since = want, t_ms
+                elif want != attention and t_ms - (att_cand_since or t_ms) > hold:
+                    attention = want
+                    last_flip = t_ms
+                    browser.execute_script(
+                        "window.setAttention && window.setAttention(arguments[0]);",
+                        attention)
+                    db.add_event(conn, sid, t_ms, "attention", f"{attention} ({why})")
             if marks != marks_state:    # reader marked/annotated a passage
                 marks_state = marks
                 db.add_event(conn, sid, t_ms, "mark", marks)
@@ -1517,9 +1547,14 @@ def main():
                 away_since = None
                 gaze_x = gaze_y = wi = None
                 if f["norm_x"] is not None:
-                    gaze_x, gaze_y = calibrate.apply(mapping, f["norm_x"], f["norm_y"])[0]
+                    if f["ear"] is not None:
+                        eyes.eye(t_ms, f["norm_x"], f["norm_y"], f["ear"])
                     if n_frames % 5 == 1:
                         poll_page(t_ms)
+                        eyes.step(t_ms, lambda a, b: calibrate.apply(mapping, a, b)[0])
+                    # the dots, unless the voice has since proved the better guide
+                    gaze_x, gaze_y = eyes.gaze(f["norm_x"], f["norm_y"],
+                                               calibrate.apply(mapping, f["norm_x"], f["norm_y"])[0])
                     wi = word_index.at(gaze_x, gaze_y, scroll_y, off_x, off_y)
                     if wi is not None:
                         wi += word_offset
@@ -1568,6 +1603,15 @@ def main():
         writer.flush()
         fps = n_frames / max(time.monotonic() - t0, 1e-9)
         db.end_session(conn, sid, camera_fps=fps)
+        followed = None
+        if eyes.pairs:
+            try:
+                judge_part()                       # the paragraph the voice stopped in
+            except Exception:
+                pass                               # the window is already closed
+            followed = follow.save(conn, sid, eyes, t_last[0])
+            if followed is not None:
+                print(f"your eyes were with the voice {followed:.0%} of the time")
         flags = db.flag_data_quality(conn, sid)
         if flags:
             print(f"WARNING: this session is flagged {flags} -- its word-level data "
@@ -1630,7 +1674,8 @@ def main():
     tell_home("saved", json.dumps({
         "sid": sid, "seconds": round(seconds), "notes": n_notes, "test": bool(cfg.get("test")),
         # the same rule personalize.py uses to decide what it may learn from
-        "tracking": None if mapping is None else "good" if err < 150 and not flags else "poor"}))
+        "tracking": None if mapping is None else "good" if err < 150 and not flags else "poor",
+        "followed": followed}))
     print("history for this user:")
     for row in db.user_progress(conn, uid):
         # a session that captured no frames has NULL summary stats; formatting
