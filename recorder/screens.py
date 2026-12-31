@@ -63,15 +63,13 @@ def camera_check(frame, message, healthy, width=960):
     return np.vstack([view, strip])
 
 
-def dot_page(w, h, point, i, n, theme):
-    """Background for one dot. The words sit in the half the dot is not in."""
+def empty_page(w, h, theme, line=None):
+    """Just the background. `line` = (left, right, height), as shares: the track the dot will take."""
     c = COLOURS[theme]
     page = np.full((h, w, 3), bgr(c["bg"]), np.uint8)
-    lines = [(f"{i} of {n}", "text", 20, c["muted"])]
-    if i == 1:
-        lines = [("Look at the middle of the dot, then press Space", "title", 30, c["ink"]),
-                 ("Keep looking until it moves. Move your eyes, not your head.", "text", 21, c["muted"])]
-    write(page, lines, w // 2, int(h * (.28 if point[1] > h / 2 else .66)))
+    if line:
+        y = int(line[2] * h)
+        cv2.line(page, (int(line[0] * w), y), (int(line[1] * w), y), bgr(c["line"]), 2, cv2.LINE_AA)
     return page
 
 
@@ -87,9 +85,42 @@ def draw_dot(page, point, theme, filled=0.0, pulse=0.0):
     return img
 
 
-def message_page(w, h, title, line, keys, theme):
+def message_page(w, h, title, line, keys, theme, second=""):
     c = COLOURS[theme]
     page = np.full((h, w, 3), bgr(c["bg"]), np.uint8)
-    write(page, [(title, "title", 38, c["ink"]), (line, "text", 23, c["muted"]), ("", "text", 16, c["ink"]),
-                 (keys, "title", 23, c["accent"])], w // 2, int(h * .36))
+    write(page, [(title, "title", 38, c["ink"]), (line, "text", 23, c["muted"]), (second, "text", 23, c["muted"]),
+                 ("", "text", 10, c["ink"]), (keys, "title", 23, c["accent"])], w // 2, int(h * .36))
+    return page
+
+
+def result_page(w, h, done, theme):
+    """How well the eyes can be followed, per direction, and what would help."""
+    c = COLOURS[theme]
+    page = np.full((h, w, 3), bgr(c["bg"]), np.uint8)
+    y = int(h * .26)
+    write(page, [(done["title"], "title", 38, c["ink"])], w // 2, y)
+    pic = Image.fromarray(page[:, :, ::-1])
+    d = ImageDraw.Draw(pic)
+    y += 100
+    for name, off, ok in done["rows"]:
+        d.text((w // 2 - 30, y), name, font=font("text", 25), fill=rgb(c["muted"]), anchor="ra")
+        d.text((w // 2 + 30, y), off, font=font("title", 25), fill=rgb(c["ink"]), anchor="la")
+        x0, y0 = w // 2 + 48 + int(d.textlength(off, font=font("title", 25))), y + 17
+        if ok:                                       # a tick, so the colour is not the only sign
+            d.line([(x0, y0), (x0 + 7, y0 + 8), (x0 + 21, y0 - 9)], fill=rgb(c["accent"]), width=4, joint="curve")
+        y += 46
+    page[:] = np.asarray(pic)[:, :, ::-1]
+    y += 34
+    lines = [(t, "text", 23, c["ink"]) for t in done["why"]]
+    if done["level"] == "rough":
+        lines = [("The app can tell which part you are reading, but not which word.", "text", 23, c["ink"])] + [
+            (t, "text", 20, c["muted"]) for t in done["why"][:1]]
+    elif done["level"] == "poor":
+        lines += [("", "text", 12, c["ink"]),
+                  ("You can also carry on. Your parts and tapped words count either way, and with Read along", "text", 20, c["muted"]),
+                  ("the app learns your eyes from the voice while you read.", "text", 20, c["muted"])]
+    write(page, lines + [("", "text", 14, c["ink"]),
+                         ({"good": "Space  start reading", "rough": "Space  start reading          Return  try once more",
+                           "poor": "Space  try again          Return  carry on"}[done["level"]], "title", 23, c["accent"])],
+          w // 2, y)
     return page

@@ -35,7 +35,7 @@ web page / text file
         │                        ▲
         │ opens in Chrome        │ per-reader difficulty model + preferences
         ▼                        │
-   record.py ──► webcam ► MediaPipe iris ► 9-point calibration ► gaze → word
+   record.py ──► webcam ► MediaPipe iris ► follow-the-dot calibration ► gaze → word
         │  every frame: gaze, blink, lean-in, frown, presence, scroll, mode, notes
         ▼
    reading.db (SQLite, local) ──► personalize.py (refit after every session)
@@ -121,9 +121,33 @@ Taps are used because they are exact; the camera is off by about three lines of 
 
 In a simulation with pretend readers, learning the *pattern* (word length and rarity) improved the choice of words to mark by only 0 to 2 points. Remembering the exact words added up to 8 more for readers whose trouble is rare words, which the general model handles worst (46% to 55% overall). For the other two kinds of reader the general model was already good (82% and 94%), and remembering words did not improve it: by 100 taps it was 2 points lower. Whether any of this improves comprehension for real readers has not been tested.
 
+### It learns your eyes from a dot that moves like reading
+
+Before reading with the camera on, a dot travels along eight lines, left to right, and you follow it with your eyes (35 seconds). It replaces nine dots that stood still. What changed, and why:
+
+- **Hundreds of measurements instead of nine.** One glance away used to spoil a ninth of everything. Now the app sees whether your eyes moved the way the dot did, and shows only the missed lines again.
+- **Up and down is measured against the corners of the eye, not the eyelids.** The upper lid travels down with the eye, so the two movements cancelled each other out. In one real session left and right was nearly perfect (r = −.99) while the top and the middle of the screen looked the same.
+- **An honest error.** Six dots the app has not learned from measure how far off it is. The old number came from the same nine dots it was fitted to.
+- **A result in words**: "left and right about a word off, up and down about 3 lines off", what the app can do with that, and what would help (light, distance, a turned head), each only if it was measured.
+- **Next time on the same screen: a 10-second check** that moves the earlier result to today's seat.
+
+Tested on pretend readers only, 48 per row, with a face model whose landmarks wander more and more. Typical miss up and down, in pixels (a line of text is about 50):
+
+| How shaky the picture is | Nine dots, really | Nine dots, what they reported | Moving dot, really | Moving dot, what it reports |
+|---|---|---|---|---|
+| steady | 36 | 19 | 11 | 25 |
+| a little | 97 | 44 | 58 | 95 |
+| more | 164 | 72 | 104 | 161 |
+| a lot | 242 | 140 | 166 | 244 |
+| very | 288 | 159 | 206 | 312 |
+
+(The reported numbers are for both directions together.) So it is better at every level, but on a shaky picture still lines off, and it now says so instead of flattering itself. **It has not been tested on real eyes yet.**
+
+One idea did not work: repairing the line afterwards from the order of reading. On pretend readers with a steady picture it found the right line 99% of the time. On the one real session where the truth is known, real eyes did no better (40% right) than eyes taken from another moment (40 to 45%), so it is not in the app.
+
 ### It follows your eyes by the voice
 
-While the voice reads, the app knows exactly where on the page you should be. So instead of asking "which pixel are you looking at?" (which needs nine calibration dots and fails if one goes wrong), it asks "are your eyes moving with the text?". That needs no dots, and works wherever the camera is, as long as it can see your eyes.
+While the voice reads, the app knows exactly where on the page you should be. So instead of asking "which pixel are you looking at?" (which needs a calibration, and is only as good as that calibration), it asks "are your eyes moving with the text?". That needs no dots, and works wherever the camera is, as long as it can see your eyes.
 
 Tested on one real session (one reader, bright room, glasses, dots off by 265 px): over 20-second stretches it told real following from mismatched eyes and voice 99% of the time (AUC). Calibrating from the voice also cut the sideways error from 285 to 151 px on words it had not learned from yet. That is still not word-level, and reading **without** the voice has not been tested this way.
 
@@ -155,13 +179,13 @@ Both are off until you switch them on, on the home page or under **Aa**. With bo
 1. Click the name at the top right and choose **Add a reader…**. A nickname or initials is enough. The box lists what the camera saves, so each person can be told before they agree.
 2. The three-minute **test passage** is already selected. It is an original text and looks the same for everyone, with no words marked: data from a page the model had already marked would teach it its own guesses.
 3. After reading, they tap any word that slowed them down. That gives an exact answer for every word in the passage, from every reader.
-4. The dots are always done fresh for a test. The finish screen says whether the tracking passed its check, asks how hard the text felt, and offers **Next person**.
+4. The moving dot is always done in full for a test. The finish screen says what the camera could follow, asks how hard the text felt, and offers **Next person**.
 
-Two cautions. The calibration error is measured on the same dots it was fitted to, so it is optimistic: in a simulation, very shaky eyes still scored 112 px and passed the 120 px limit. And if the data is for coursework or research, ask first whether your institution needs to approve collecting it.
+Two cautions. Readings from before version 32 carry a calibration error that was measured on the same dots it was fitted to, so it is too low; do not compare it with newer ones. And if the data is for coursework or research, ask first whether your institution needs to approve collecting it.
 
 ## Data and privacy
 
-All data lives in **`recorder/reading.db`** on your machine — one SQLite file with your sessions, per-frame gaze samples, highlights, notes, and preferences. Nothing is uploaded anywhere. No video is ever stored: the camera frames are reduced to a few numbers per frame (gaze estimate, blink, lean-in, frown) and discarded.
+All data lives in **`recorder/reading.db`** on your machine — one SQLite file with your sessions, per-frame gaze samples, highlights, notes, and preferences. Nothing is uploaded anywhere. No video is ever stored: the camera frames are reduced to a few numbers per frame (iris position, eyelid opening, head direction, distance, brow) and discarded. The same numbers are kept from the moving dot, so a better method can be tested on them later.
 
 This repository contains **code only**. The database, session screenshots, exported notes, and downloaded chapter text are excluded (see `.gitignore`).
 
@@ -181,12 +205,13 @@ recorder/
   home.html        the home page (served by app.py to this computer only)
   theme.py         colours, type and icons shared by every screen
   record.py        capture loop, calibration, page bridge
-  screens.py       the camera check and the calibration dots
+  dots.py          the moving dot: shows it, checks it was followed, says what was off
+  screens.py       draws the camera check, the dot and its result
   cameras.py       which cameras are connected right now
   passages/        the test passage every tester reads
   adapt.py         builds the adaptive page (typography, modes, voice, notes, TeX → Unicode)
   features.py      iris → gaze, blink (EAR), lean-in, frown from MediaPipe landmarks
-  calibrate.py     9-point polynomial gaze calibration
+  calibrate.py     iris → screen: learned from the dot, tested on dots it has not seen
   db.py            SQLite schema (users, sessions, samples, words, events, notes, checks, settings)
   personalize.py   per-reader difficulty model with shrinkage toward the GECO prior
   follow.py        are the eyes with the voice? needs no dots

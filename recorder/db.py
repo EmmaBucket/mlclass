@@ -169,6 +169,10 @@ def connect(path="recorder/reading.db"):
                      ("data_quality", "TEXT")]:
         if col not in have:
             conn.execute(f"ALTER TABLE sessions ADD COLUMN {col} {typ}")
+    have = {r[1] for r in conn.execute("PRAGMA table_info(samples)")}
+    for col in EYE_COLS:
+        if col not in have:
+            conn.execute(f"ALTER TABLE samples ADD COLUMN {col} REAL")
     note_cols = {r[1] for r in conn.execute("PRAGMA table_info(notes)")}
     if note_cols and "tag" not in note_cols:
         conn.execute("ALTER TABLE notes ADD COLUMN tag TEXT")
@@ -443,6 +447,11 @@ def add_check(conn, session_id, kind, prompt, answer, correct=None,
     conn.commit()
 
 
+# Since v32: the iris measured against the eye corners, the lid opening, and where the
+# head points (features.py). Kept so that better eye tracking can be tried on old readings.
+EYE_COLS = ("iris_side", "iris_drop", "lid_gap", "head_turn", "head_nod")
+
+
 class SampleWriter:
     """Buffers frames and writes them in batches.
 
@@ -451,7 +460,7 @@ class SampleWriter:
     """
 
     COLS = ("session_id, t_ms, face_detected, norm_x, norm_y, gaze_x, gaze_y, "
-            "eye_span, frown, ear, scroll_y, word_index")
+            "eye_span, frown, ear, scroll_y, word_index, " + ", ".join(EYE_COLS))
 
     def __init__(self, conn, session_id, batch=200):
         self.conn, self.session_id, self.batch, self.buf = conn, session_id, batch, []
@@ -459,9 +468,9 @@ class SampleWriter:
 
     def add(self, t_ms, face_detected, norm_x=None, norm_y=None, gaze_x=None,
             gaze_y=None, eye_span=None, frown=None, ear=None, scroll_y=None,
-            word_index=None):
+            word_index=None, eye=(None,) * 5):
         self.buf.append((self.session_id, t_ms, int(face_detected), norm_x, norm_y,
-                         gaze_x, gaze_y, eye_span, frown, ear, scroll_y, word_index))
+                         gaze_x, gaze_y, eye_span, frown, ear, scroll_y, word_index, *eye))
         self.n += 1
         if len(self.buf) >= self.batch:
             self.flush()
@@ -470,7 +479,7 @@ class SampleWriter:
         if not self.buf:
             return
         self.conn.executemany(
-            f"INSERT INTO samples ({self.COLS}) VALUES ({','.join('?' * 12)})", self.buf)
+            f"INSERT INTO samples ({self.COLS}) VALUES ({','.join('?' * 17)})", self.buf)
         self.conn.commit()
         self.buf.clear()
 

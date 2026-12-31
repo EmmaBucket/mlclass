@@ -71,6 +71,10 @@ def collect(conn, user_id):
                               AND sa.t_ms >= v.a AND sa.t_ms < v.b)
               AND w.right - w.left > 0                       -- skip legacy junk rows
               AND COALESCE(se.data_quality, '') = ''         -- and skip broken sessions
+              -- since v32 the reader is told how exact the tracking was: "which part, but
+              -- not which word" must then teach nothing about words
+              AND NOT EXISTS (SELECT 1 FROM events x WHERE x.session_id = se.session_id
+                              AND x.kind = 'eyes' AND x.value NOT LIKE '%"level": "good"%')
         GROUP BY sa.session_id, sa.word_index
         HAVING COUNT(*) >= 2""", (user_id, GOOD_CALIB)).fetchall()
     return rows

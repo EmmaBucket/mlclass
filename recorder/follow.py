@@ -46,7 +46,7 @@ def agreement(x_voice, x_iris):
 
 class Follow:
     def __init__(self):
-        self.eyes = deque(maxlen=90)       # (t, nx, ny, ear), about 3 s
+        self.eyes = deque(maxlen=90)       # (t, nx, ny, where the dots say that is), about 3 s
         self.ears = deque(maxlen=900)      # what "open" looks like for this reader today
         self.waiting = deque()             # spoken words whose eye frames are still arriving
         self.pairs = []                    # (t, x, y, nx, ny, par)
@@ -54,10 +54,13 @@ class Follow:
         self.map = None
         self.better = {"across": False, "down": False}
 
-    def eye(self, t, nx, ny, ear):
+    def eye(self, t, nx, ny, ear, seen=None):
+        """One frame. `seen` = where on the screen the dots say it is. False = a blink, not a look."""
         self.ears.append(ear)
-        if ear > 0.7 * np.median(self.ears):       # a blink is not a look
-            self.eyes.append((t, nx, ny))
+        if ear <= 0.7 * np.median(self.ears):
+            return False
+        self.eyes.append((t, nx, ny, seen))
+        return True
 
     def voice(self, t, x, y, par):
         self.waiting.append((t, x, y, par))
@@ -66,15 +69,17 @@ class Follow:
         """Match spoken words with where the iris was. `dots` maps iris -> screen."""
         while self.waiting and now >= self.waiting[0][0] - LEAD_MS + LOOK_MS:
             t, x, y, par = self.waiting.popleft()
-            near = [(a, b) for s, a, b in self.eyes if t - LEAD_MS <= s < t - LEAD_MS + LOOK_MS]
+            near = [e[1:] for e in self.eyes if t - LEAD_MS <= e[0] < t - LEAD_MS + LOOK_MS]
             if len(near) < 4:
                 continue
-            nx, ny = np.median(near, axis=0)
-            if dots is not None:
-                self.miss["dots"].append(np.subtract(dots(nx, ny), (x, y)))
+            nx, ny = np.median([e[:2] for e in near], axis=0)
+            seen = [e[2] for e in near if e[2] is not None]
+            by_dots = dots(nx, ny) if dots is not None else np.median(seen, axis=0) if seen else None
+            if by_dots is not None:
+                self.miss["dots"].append(np.subtract(by_dots, (x, y)))
             if self.map is not None:
                 self.miss["voice"].append(np.subtract(self._voice_gaze(nx, ny), (x, y)))
-            elif dots is not None:
+            elif by_dots is not None:
                 self.miss["dots"].pop()            # compare the two on the same words only
             self.pairs.append((t, x, y, nx, ny, par))
             if len(self.pairs) >= LEARN_FROM and len(self.pairs) % 25 == 5:
@@ -97,7 +102,10 @@ class Follow:
         return np.r_[1, (np.array([nx, ny]) - mu) / sd] @ C
 
     def gaze(self, nx, ny, from_dots):
-        """The better of the two calibrations, chosen per direction on unseen words."""
+        """The better of the two calibrations, chosen per direction on unseen words.
+        None if the dots did not work and the voice has not taught enough yet."""
+        if from_dots is None:
+            return [float(v) for v in self._voice_gaze(nx, ny)] if all(self.better.values()) else None
         out = list(from_dots)
         if any(self.better.values()):
             v = self._voice_gaze(nx, ny)

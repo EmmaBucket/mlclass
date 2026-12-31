@@ -174,7 +174,7 @@ dialog ul { padding-left:20px; margin:6px 0 16px; } dialog .tick { align-items:f
       <section id="testnote" hidden>
         <h2>The test passage</h2>
         <p style="margin:0">It takes about three minutes. Everyone reads the same words in the same plain layout, so readers can be compared and the model learns from reading it hasn’t influenced.</p>
-        <p class="hint">Keep the camera on. Sit so the light falls on your face, and follow the dots carefully: that decides whether the result can be used.</p>
+        <p class="hint">Keep the camera on. Sit so the light falls on your face, and follow the dot with your eyes, not your head: that decides whether the result can be used.</p>
       </section>
       <section id="looks">
         <h2>How should the page look?</h2>
@@ -199,7 +199,7 @@ dialog ul { padding-left:20px; margin:6px 0 16px; } dialog .tick { align-items:f
           <label>Camera facing you<select id="camera"></select></label>
           <label>Screen you’re on<input type="text" id="device" list="devices" autocomplete="off"><datalist id="devices"></datalist></label>
           <label class="tick"><input type="checkbox" id="glasses"> I’m wearing glasses</label>
-          <label class="tick" id="reuserow"><input type="checkbox" id="reuse" checked> Skip the dots if I’ve done them on this screen</label>
+          <label class="tick" id="reuserow"><input type="checkbox" id="reuse" checked> Only a 10-second eye check if I’ve done the dots on this screen</label>
         </div></details>
       </section>
       <details id="more">
@@ -427,7 +427,7 @@ $("go").onclick = async () => {
 const STEPS = {
   text:["Getting your chapter ready", "Fetching the text and fitting it to you."],
   camera:["Checking the camera", "Look at the camera window and do what it says. Then press Space."],
-  dots:["Following the dots", "Look at each dot and press Space."],
+  dots:["Following the dot", "Press Space, then follow the dot with your eyes. It moves like reading."],
   reading:["Reading", "It’s open in its own window. Press Finish there when you’re done."],
   saving:["Saving", "Your notes and progress are being written down."]};
 function show(run){
@@ -442,6 +442,16 @@ function show(run){
               el("div", {textContent:STEPS[k][0]}, el("small", {textContent:STEPS[k][1]})));
   }));
 }
+// what the camera could and could not follow, in words of the page
+function eyesLine(r){
+  const e = r.eyes, off = e && e.off, counts = " The parts you finished and the words you tapped are saved.";
+  if (!off) return "The camera couldn’t follow your eyes this time." + counts;
+  const how = "Left and right was " + off.across + ", up and down " + off.down + ".";
+  if (r.tracking === "good") return "The camera could follow your eyes. " + how + " This reading counts.";
+  if (e.level === "good") return "The eye check went well, but something in the reading itself was off, so the camera part is left out." + counts;
+  if (e.level === "rough") return "The camera could tell which part you were reading, but not which word. " + how + counts;
+  return how + " That isn’t enough to tell where you were reading." + counts;
+}
 function finish(r){
   $("setup").hidden = $("foot").hidden = true; $("done").hidden = false;
   const min = Math.round(r.seconds / 60), notes = r.notes ? (r.notes === 1 ? "1 note" : r.notes + " notes") + " saved. " : "";
@@ -450,12 +460,12 @@ function finish(r){
   // when testing, the next thing is usually the next person
   $("nextperson").className = r.test ? "go" : "link"; $("again").className = r.test ? "link" : "go";
   $("nextperson").style.order = r.test ? -1 : 0;
-  const q = $("quality"), voice = r.followed !== null && r.followed !== undefined, ok = r.tracking === "good" || (voice && r.followed >= .5);
+  const q = $("quality"), voice = r.followed !== null && r.followed !== undefined, ok = r.tracking === "good" || (voice && r.followed >= .5) || (r.eyes && r.eyes.level === "rough");
   q.hidden = !r.tracking; q.className = "quality " + (ok ? "good" : "poor"); q.innerHTML = ok ? ICONS.check : ICONS.help;
   q.append(el("span", {textContent: voice
     ? "Your eyes were with the voice " + Math.round(r.followed * 100) + "% of the time. The parts you read and the words you tapped are saved, so this reading counts."
-    : r.tracking === "good" ? "The eye tracking passed its check, so this reading counts, along with any words you tapped."
-    : "The dots were off, so the camera part of this reading is left out. The parts you read and the words you tapped still count. With Read along on, the app doesn’t need the dots."}));
+    : eyesLine(r)}));
+  if (!voice && r.eyes && r.eyes.level === "poor" && r.eyes.why.length) q.lastChild.append(el("b", {textContent: " Next time: " + r.eyes.why[0]}));
   $("hard").replaceChildren(...["Very easy", "Easy", "In between", "Hard", "Very hard"].map((t, i) => {
     const input = el("input", {type:"radio", name:"hard"});
     input.onchange = () => post("/rate", {sid:r.sid, value:i + 1}).catch(e => toast(e.message));

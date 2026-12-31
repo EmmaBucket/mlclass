@@ -181,7 +181,7 @@ class Home:
                 "url": url, "file": path, "no_camera": bool(a.get("no_camera")), "camera": a.get("camera"),
                 "device": a.get("device") or "unnamed", "glasses": int(bool(a.get("glasses"))),
                 "test": bool(a.get("test")),
-                "reuse": bool(a.get("reuse")) and not a.get("test"),   # a test always does the dots
+                "reuse": bool(a.get("reuse")) and not a.get("test"),   # a test always learns the eyes afresh
                 "feeling": a.get("feeling"),
                 "chapters": min(10, max(1, int(a.get("chapters") or 3))),
                 "title": name or (os.path.basename(path) if path else urlparse(url).netloc)}

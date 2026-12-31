@@ -58,6 +58,14 @@ Partly, and not well enough to trust alone.
 
 So the training data that fits is the reader's own: their numbers, next to their own answer to "How was that part?". `recorder/struggle.py` collects it and only lets the face have a say once it beats the text and the taps on readings the model has never seen. In simulation that gate opened by mistake 0 to 5% of the time. With a clear link between face and difficulty it opened 60% of the time after 80 usable answers, and 93% after 160.
 
-## 5. What nobody has shown
+## 5. Following the eyes with a webcam
+
+| Question | What was found | Strength | What the app does |
+|---|---|---|---|
+| How should the eyes be calibrated? | Following a moving target works, is less tiring, and shows by itself when someone was not looking ([Pfeuffer et al., 2013](https://doi.org/10.1145/2501988.2501998)). A better mapping made such calibrations over 30% more accurate ([Hassoumi et al., 2019](https://doi.org/10.1371/journal.pone.0213675)). Both used proper eye trackers | Some | A dot that moves along eight lines; lines that were not followed are shown again |
+| How exact can a webcam be? | About 1.4° in a controlled lab, close to a lab eye tracker ([Kaduk et al., 2023](https://doi.org/10.3758/s13428-023-02237-8)). That is still more than one line of text | Some | Used to tell which part is being read. Single words come from taps |
+| Can the lines of the text correct the up-and-down error? | Yes, for lab recordings, by lining the gaze up with the text ([Carr et al., 2021](https://doi.org/10.3758/s13428-021-01554-0)) | Some | Tried on one real webcam session: no better than chance. Not used |
+
+## 6. What nobody has shown
 
 No study here tested this app. Whether it helps someone *understand* more is still an open question, and the honest way to answer it is to have people read with and without it.

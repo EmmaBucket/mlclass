@@ -23,6 +23,7 @@ L_IRIS = [474, 475, 476, 477]
 L_CORNER_IN, L_CORNER_OUT, L_LID_UP, L_LID_LOW = 362, 263, 386, 374
 # inner ends of the eyebrows -- these drop when someone frowns
 BROW_R, BROW_L = 55, 285
+NOSE = 1
 
 
 def _pt(landmarks, i, shape):
@@ -45,6 +46,24 @@ def _eye_norm(landmarks, shape, iris_idx, out_i, in_i, up_i, low_i):
     if w < 4 or h < 2:
         return None, None
     return (iris[0] - min(x0, x1)) / w, (iris[1] - min(y0, y1)) / h
+
+
+def _eye_true(landmarks, shape, iris_idx, a, b, up_i, low_i):
+    """The same eye, measured against its CORNERS instead of its lids.
+
+    norm_y divides by the gap between the lids, but the upper lid travels down with
+    the eye, so the two movements cancel: on 31 December 2026 the top and the middle
+    of the screen gave the same number. The corners are bone and skin that stay put.
+    Measured along the line through both corners, so a tilted head changes nothing."""
+    p, q = sorted((_pt(landmarks, a, shape), _pt(landmarks, b, shape)), key=lambda c: c[0])
+    w = np.linalg.norm(q - p)
+    if w < 4:
+        return None
+    along = (q - p) / w
+    down = np.array([-along[1], along[0]])
+    iris = _iris_center(landmarks, iris_idx, shape) - (p + q) / 2
+    lids = _pt(landmarks, low_i, shape) - _pt(landmarks, up_i, shape)
+    return iris @ along / w, iris @ down / w, lids @ down / w
 
 
 def _ear(landmarks, shape, out_i, in_i, up_i, low_i):
@@ -76,5 +95,15 @@ def extract(landmarks, shape):
                         _ear(landmarks, shape, L_CORNER_OUT, L_CORNER_IN, L_LID_UP, L_LID_LOW))
             if e is not None]
 
-    return {"norm_x": norm_x, "norm_y": norm_y, "eye_span": eye_span,
+    both = [e for e in (_eye_true(landmarks, shape, R_IRIS, R_CORNER_OUT, R_CORNER_IN, R_LID_UP, R_LID_LOW),
+                        _eye_true(landmarks, shape, L_IRIS, L_CORNER_OUT, L_CORNER_IN, L_LID_UP, L_LID_LOW)) if e]
+    side, drop, gap = np.mean(both, axis=0) if len(both) == 2 else (None, None, None)
+    # where the head points: the nose tip against the line between the outer eye corners
+    r, l = _pt(landmarks, R_CORNER_OUT, shape), _pt(landmarks, L_CORNER_OUT, shape)
+    line = (l - r) / (eye_span or 1)
+    nose = _pt(landmarks, NOSE, shape) - (r + l) / 2
+    turn, nod = nose @ line / (eye_span or 1), nose @ np.array([-line[1], line[0]]) / (eye_span or 1)
+
+    return {"iris_side": side, "iris_drop": drop, "lid_gap": gap, "head_turn": float(turn), "head_nod": float(nod),
+            "norm_x": norm_x, "norm_y": norm_y, "eye_span": eye_span,
             "frown": frown, "ear": float(np.mean(ears)) if ears else None}

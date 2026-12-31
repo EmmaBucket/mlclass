@@ -32,7 +32,7 @@ import pyautogui
 
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from recorder import db, features, calibrate, follow, screens, struggle, words
+from recorder import db, dots, features, calibrate, follow, screens, struggle, words
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reading.db")
 
@@ -485,122 +485,10 @@ def tracking_preview(cap, face_mesh):
 
 
 # ---------------------------------------------------------------- calibration
-def run_calibration(cap, face_mesh, screen_w, screen_h, theme="light"):
-    """Fullscreen dots; hold your gaze on each, press SPACE, we sample 15 frames.
-    Returns (mapping, mean_error_px) or (None, None) if aborted."""
-    pts = calibrate.grid_points(screen_w, screen_h)
-    norm_obs, screen_obs, dot_jitter = [], [], []
-    win = "calibration"
-    cv2.namedWindow(win, cv2.WND_PROP_FULLSCREEN)
-    cv2.setWindowProperty(win, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
-
-    for i, (px, py) in enumerate(pts, 1):
-        # wait for SPACE while showing the dot
-        page = screens.dot_page(screen_w, screen_h, (px, py), i, len(pts), theme)
-        while True:
-            pulse = (math.sin(time.monotonic() * 3) + 1) / 2
-            cv2.imshow(win, screens.draw_dot(page, (px, py), theme, pulse=pulse))
-            k = cv2.waitKey(30) & 0xFF
-            if k == 27:
-                cv2.destroyWindow(win); return None, None
-            if k == 32:
-                break
-        # sample frames, then keep the MEDIAN of blink-free ones.
-        # A blink is a TRANSIENT dip in eye openness. It cannot be an absolute
-        # cutoff: session 2 proved that looking at the bottom of the screen
-        # lowers the lids legitimately (mean EAR 0.24 down there vs 0.28 up
-        # top), so a fixed 0.22 threshold rejected the bottom dots entirely and
-        # the fit extrapolated -- 398 px error. Instead: compare each frame to
-        # the MEDIAN EAR AT THIS DOT. Sustained low (gazing down) keeps a low
-        # median and passes; a blink dips far below whatever the median is.
-        raw = []
-        for n in range(25):
-            cv2.imshow(win, screens.draw_dot(page, (px, py), theme, filled=(n + 1) / 25))
-            cv2.waitKey(1)                   # also swallows extra taps on Space
-            ok, frame = cap.read()
-            if not ok:
-                continue
-            res = face_mesh.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-            if res.multi_face_landmarks:
-                f = features.extract(res.multi_face_landmarks[0].landmark, frame.shape)
-                if f["norm_x"] is not None and f["ear"] is not None:
-                    raw.append((f["norm_x"], f["norm_y"], f["ear"]))
-        if len(raw) < 5:
-            print(f"  dot ({px},{py}): face lost, skipping")
-            continue
-        med_ear = float(np.median([r[2] for r in raw]))
-        samples = [(nx, ny) for nx, ny, ear in raw
-                   if ear > 0.7 * med_ear and -0.5 <= ny <= 1.5]
-        if len(samples) < 5:
-            print(f"  dot ({px},{py}): too few stable frames, skipping")
-            continue
-        norm_obs.append(np.median(samples, axis=0))
-        screen_obs.append((px, py))
-        dot_jitter.append(np.std(samples, axis=0))   # how steady the iris read is here
-
-    cv2.destroyWindow(win)
-    if len(norm_obs) < 6:
-        return None, None
-    mapping, err = calibrate.fit(norm_obs, screen_obs)
-    run_calibration.seating = report_resolution(norm_obs, dot_jitter, screen_h)
-    return mapping, err
-
-
-def try_again(err, screen_w, screen_h, theme):
-    """Shaky dots: offer another go in the same window. True = do them again."""
-    win = "calibration"
-    cv2.namedWindow(win, cv2.WND_PROP_FULLSCREEN)
-    cv2.setWindowProperty(win, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
-    page = screens.message_page(screen_w, screen_h, "That wasn\u2019t steady enough",
-                                "You can also carry on: if you use Read along, the app learns from the voice instead.",
-                                "Space  try again          Return  carry on anyway", theme)
-    while True:
-        cv2.imshow(win, page)
-        k = cv2.waitKey(30) & 0xFF
-        if k in (32, 13, 10, 27):
-            cv2.destroyWindow(win)
-            return k == 32
-
-
-def report_resolution(norm_obs, dot_jitter, screen_h, line_px=35.0):
-    """Say, before she starts reading, how finely this seating can be read.
-
-    Calibration error alone does not answer the question she actually has --
-    "can it tell which line I am on?" -- for two reasons. It is training error
-    on the same nine dots the mapping was fitted to, so it flatters itself by
-    roughly 2.3x. And it measures the mapping, not the signal: a perfect mapping
-    of a noisy iris read is still noisy.
-
-    What decides line-level tracking is one ratio: how much the iris wobbles
-    between frames, against how far the iris travels per line of text. Across
-    this reader's own sessions that ratio ranged 15x with identical code -- so
-    it is worth knowing which kind of session this is BEFORE reading, not after.
-    """
-    if not dot_jitter:
-        return None
-    norm = np.array(norm_obs, float)
-    jitter_y = float(np.median([j[1] for j in dot_jitter]))
-    travel_y = float(norm[:, 1].max() - norm[:, 1].min())
-    if travel_y <= 1e-6:
-        print("  seating check: the iris barely moved between dots -- recalibrate")
-        return None
-    px_per_unit = screen_h / travel_y                  # how the mapping must stretch
-    err_px = jitter_y * px_per_unit                    # per-frame noise in screen px
-    lines = err_px / line_px
-    print(f"  seating check: iris travels {travel_y:.3f} across the screen, "
-          f"wobbles {jitter_y:.4f} per frame")
-    print(f"  -> about {err_px:.0f} px of vertical noise per frame "
-          f"({lines:.1f} lines of text)")
-    if lines <= 1.0:
-        print("  -> good enough to follow individual lines")
-    elif lines <= 2.5:
-        print("  -> good for paragraphs; lines will be roughly right")
-        print("     to sharpen it: more light on your face, and sit a little closer")
-    else:
-        print("  -> this session can tell paragraphs apart, not lines")
-        print("     biggest wins: a brighter, even light in front of you; sit closer;")
-        print("     keep your head still at the dots so the nine points spread wide")
-    return {"jitter_y": jitter_y, "travel_y": travel_y, "err_px": err_px, "lines": lines}
+def line_height(prefs):
+    """Pixels from one line of text to the next on this reader's page."""
+    own = ((prefs or {}).get("typo") or {}).get("comfort") or {}
+    return own.get("size", 22) * own.get("lead", 2.0)
 
 
 # ------------------------------------------------------------------- reading material
@@ -1133,7 +1021,7 @@ class WordIndex:
 
 
 # ---------------------------------------------------------------------- main
-RECORDER_VERSION = "v31: questions and rewards by choice, learns which parts are hard work"
+RECORDER_VERSION = "v32: follow a moving dot instead of nine still ones, and say what was off"
 
 
 def main():
@@ -1189,7 +1077,7 @@ def main():
                                  else "NO (reading the original page)"))
 
     if cfg.get("no_camera"):
-        cap = face_mesh = mapping = err = None
+        cap = face_mesh = mapping = err = eyes_done = None
         calib_note = "reading-only session (no eye tracking)"
         print("reading-only: no camera, no calibration")
     else:
@@ -1236,29 +1124,22 @@ def main():
                 db.set_setting(conn, "camera_name", names[pick_camera.chosen])
 
         calib_note = None
-        prev = (db.last_calibration(conn, uid, cfg["device"], screen_w=screen_w, screen_h=screen_h)
-            if cfg["reuse"] else None)
-        if prev:
-            # returning reader on a known screen: skip the dots. The trade is drift
-            # (today's seating differs from that day's), so the reuse is on record.
-            mapping, err = json.loads(prev[1]), prev[2]
-            calib_note = f"calibration reused from session {prev[0]} ({prev[3][:10]})"
-            print(f"reusing calibration from session {prev[0]}: {err:.0f} px on {cfg['device']}")
-        else:
-            while True:
-                print("calibrating...")
-                theme = screens.theme_for((resolve_text.prefs or {}).get("theme"))   # same background as the page
-                tell_home("phase", "dots")
-                mapping, err = run_calibration(cap, face_mesh, screen_w, screen_h, theme)
-                if mapping is None:
-                    print("calibration aborted"); cap.release(); return
-                verdict = ("word-level ok" if err < 40 else
-                           "line-level only" if err < 120 else "poor")
-                print(f"calibration error: {err:.0f} px ({verdict})")
-                if err < 120:
-                    break
-                if not try_again(err, screen_w, screen_h, theme):
-                    break
+        prev = (db.last_calibration(conn, uid, cfg["device"], max_error=400, screen_w=screen_w, screen_h=screen_h)
+            if cfg["reuse"] else None)                # rough ones too: the check judges them again
+        # a returning reader on a known screen gets the short check: it moves the earlier
+        # result to today's seat, and measures whether that worked
+        earlier = json.loads(prev[1]) if prev else None
+        if earlier and earlier.get("kind") != "follow":        # made with the nine dots: learn it afresh
+            earlier = None
+        theme = screens.theme_for((resolve_text.prefs or {}).get("theme"))   # same background as the page
+        tell_home("phase", "dots")
+        eyes_done = dots.run(cap, face_mesh, screen_w, screen_h, theme, earlier,
+                             line_height(resolve_text.prefs), cfg["glasses"])
+        if eyes_done is None:
+            print("stopped before reading"); cap.release(); return
+        mapping, err = eyes_done["mapping"], eyes_done["err"]
+        if eyes_done["how"] == "quick check":
+            calib_note = f"calibration reused from session {prev[0]} ({prev[3][:10]}), moved to today's seat"
 
     browser, word_map, off_x, off_y = open_text(url)
 
@@ -1272,10 +1153,9 @@ def main():
                      (calib_note, sid)); conn.commit()
     if mapping is not None:
         db.save_calibration(conn, sid, mapping, err)
-        # what the seating check predicted, kept so it can be compared with the
-        # noise this session actually shows -- that comparison has not been done yet
-        if getattr(run_calibration, "seating", None):
-            db.add_event(conn, sid, 0, "seating", json.dumps(run_calibration.seating))
+    if eyes_done:
+        db.add_event(conn, sid, 0, "eyes", json.dumps({k: eyes_done[k] for k in ("how", "px", "alike", "why", "level")}))
+        db.add_event(conn, sid, 0, "eyes_raw", json.dumps(dots.numbers(eyes_done)))
     conn.execute("UPDATE sessions SET scroll_source = ? WHERE session_id = ?",
                  (str(install_scroller(browser))[:60], sid)); conn.commit()
     db.save_words(conn, sid, word_map)
@@ -1328,6 +1208,7 @@ def main():
     word_offset = 0                  # keeps word_index unique across chapters
     tap_started = []
     eyes = follow.Follow()           # are the eyes with the voice? needs no dots
+    steady, now_at = calibrate.Steady(), None    # where the eyes are, by the dots
     part_now, part_from = None, 0    # paragraph the voice is on, and where its words start
     strain, faces = struggle.Window(), []        # face numbers per part of ~300 words (struggle.py)
     heavy = struggle.load(conn, uid)             # None until the face has earned its place
@@ -1562,23 +1443,28 @@ def main():
                 gaze_x = gaze_y = wi = None
                 if f["norm_x"] is not None:
                     if f["ear"] is not None:
-                        eyes.eye(t_ms, f["norm_x"], f["norm_y"], f["ear"])
+                        seen = calibrate.look(mapping, f) if mapping else None
+                        if eyes.eye(t_ms, f["norm_x"], f["norm_y"], f["ear"], seen) and seen is not None:
+                            now_at = steady(t_ms, seen)       # through a blink, the last place counts
                     if n_frames % 5 == 1:
                         poll_page(t_ms)
-                        eyes.step(t_ms, lambda a, b: calibrate.apply(mapping, a, b)[0])
+                        eyes.step(t_ms)
                     # the dots, unless the voice has since proved the better guide
-                    gaze_x, gaze_y = eyes.gaze(f["norm_x"], f["norm_y"],
-                                               calibrate.apply(mapping, f["norm_x"], f["norm_y"])[0])
-                    wi = word_index.at(gaze_x, gaze_y, scroll_y, off_x, off_y)
+                    gaze = eyes.gaze(f["norm_x"], f["norm_y"], now_at)
+                    if gaze is not None:
+                        gaze_x, gaze_y = gaze
+                        wi = word_index.at(gaze_x, gaze_y, scroll_y, off_x, off_y)
                     if wi is not None:
                         wi += word_offset
-                    hit = 1 if wi is not None else 0
-                    on_text.append((t_ms, hit)); on_text_base.append((t_ms, hit))
+                    if gaze is not None:             # not knowing where is not the same as "away"
+                        hit = 1 if wi is not None else 0
+                        on_text.append((t_ms, hit)); on_text_base.append((t_ms, hit))
                     while on_text and t_ms - on_text[0][0] > WIN_MS: on_text.popleft()
                     while on_text_base and t_ms - on_text_base[0][0] > BASE_MS: on_text_base.popleft()
                 writer.add(t_ms, 1, f["norm_x"], f["norm_y"], gaze_x, gaze_y,
                            f["eye_span"], f["frown"], f["ear"],
-                           scroll_y if f["norm_x"] is not None else None, wi)
+                           scroll_y if f["norm_x"] is not None else None, wi,
+                           [f[k] for k in db.EYE_COLS])
             else:
                 writer.add(t_ms, 0)
                 # No face: the reader is looking away -- at paper, at a keyboard,
@@ -1696,7 +1582,9 @@ def main():
     tell_home("saved", json.dumps({
         "sid": sid, "seconds": round(seconds), "notes": n_notes, "test": bool(cfg.get("test")),
         # the same rule personalize.py uses to decide what it may learn from
-        "tracking": None if mapping is None else "good" if err < 150 and not flags else "poor",
+        "tracking": None if cap is None else "good" if eyes_done["level"] == "good" and not flags else "poor",
+        "eyes": eyes_done and {"off": eyes_done["px"] and dots.in_words(eyes_done["px"], line_height(resolve_text.prefs)),
+                               "level": eyes_done["level"], "why": eyes_done["why"]},
         "followed": followed}))
     print("history for this user:")
     for row in db.user_progress(conn, uid):
