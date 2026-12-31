@@ -116,7 +116,7 @@ Tap any word for its syllables, its sound and its meaning (from the Mac's own di
 
 Taps are used because they are exact; the camera is off by about three lines of text, too coarse to say *which word* was hard. The author's text is never rewritten: in one study, readers with dyslexia found texts easier when they could [ask for a simpler word](https://www.changedyslexia.org/publications/pdfs/2013-W4A-DysWebxia%20More%20Accessible%20Text.pdf), while [automatic replacement did not improve readability](https://rd.springer.com/content/pdf/10.1007/978-3-642-40498-6_15.pdf).
 
-In a simulation with pretend readers, learning the *pattern* (word length and rarity) improved the marking by only 0 to 2 points; remembering the exact words added up to 9. The memory does most of the work. Whether it improves comprehension for real readers has not been tested.
+In a simulation with pretend readers, learning the *pattern* (word length and rarity) improved the choice of words to mark by only 0 to 2 points. Remembering the exact words added up to 8 more for readers whose trouble is rare words, which the general model handles worst (46% to 55% overall). For the other two kinds of reader the general model was already good (82% and 94%), and remembering words did not improve it: by 100 taps it was 2 points lower. Whether any of this improves comprehension for real readers has not been tested.
 
 ### Testing with other people
 
