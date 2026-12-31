@@ -22,13 +22,28 @@ import numpy as np
 from recorder import calibrate, features, screens
 
 WIN = "calibration"
-LINES, LINE_S, BACK_S = 8, 2.6, 0.55
+LINES = 8
+SPEED, SHORTEST = 110, 4.0      # mm of screen per second, and never less than this many seconds a line
 LEFT, RIGHT, TOP, BOTTOM = .08, .92, .09, .91
 CHECKS = ((.30, .20), (.75, .30), (.50, .47), (.20, .63), (.80, .72), (.45, .84))
-SETTLE_S, HOLD_S = 0.55, 0.85
+HOLD_S = 0.85
 GOOD = 150                      # px, both directions together; and within two lines. Only this may teach the word model
 ROUGH = (2.5, 4.5)              # up to this many words and lines off, it still shows which part is being read
 WORD_PX = 95                    # about one word of the reading page, to say "off by" in words
+
+
+def pace(width_mm):
+    """Seconds for one line, and for the way back to the next. The speed belongs to the EYE:
+    in seconds per line, a dot on a wide monitor runs twice as fast as on a laptop, and the
+    first reader who tried that had to turn their head to keep up."""
+    line = max(SHORTEST, (RIGHT - LEFT) * width_mm / SPEED)
+    return line, max(.9, line / 5)
+
+
+def how_long(line_s, back_s, lines=LINES):
+    """In words, for the start screen."""
+    s = lines * (line_s + back_s) + len(CHECKS) * (back_s + .3 + HOLD_S)
+    return f"about {round(s / 10) * 10} seconds" if s < 55 else "about a minute" if s < 75 else f"about {round(s / 30) / 2:g} minutes"
 
 
 class Stopped(Exception):
@@ -110,10 +125,10 @@ def glide(eyes, page, a, b, theme, seconds):
         eyes.look()
 
 
-def one_line(eyes, page, y, w, theme):
+def one_line(eyes, page, y, w, theme, seconds):
     rows, t0 = [], time.monotonic()
-    where = lambda t: w * (LEFT + (RIGHT - LEFT) * min(1, max(0, t / LINE_S)))  # noqa: E731
-    while (now := time.monotonic() - t0) < LINE_S:
+    where = lambda t: w * (LEFT + (RIGHT - LEFT) * min(1, max(0, t / seconds)))  # noqa: E731
+    while (now := time.monotonic() - t0) < seconds:
         show(screens.draw_dot(page, (int(where(now)), int(y)), theme))
         t, f = eyes.look()
         if f:
@@ -121,11 +136,11 @@ def one_line(eyes, page, y, w, theme):
     return pack(rows)
 
 
-def still_dots(eyes, w, h, theme, start):
+def still_dots(eyes, w, h, theme, start, travel):
     page, out, at = screens.empty_page(w, h, theme), [], start
     for fx, fy in CHECKS:
         p = (int(fx * w), int(fy * h))
-        glide(eyes, page, at, p, theme, SETTLE_S)
+        glide(eyes, page, at, p, theme, travel)
         glide(eyes, page, p, p, theme, .3)             # the eyes land a little after the dot
         rows, t0 = [], time.monotonic()
         while (now := time.monotonic() - t0) < HOLD_S:
@@ -192,10 +207,12 @@ def verdict(done, line_px):
 
 
 # ---------------------------------------------------------------------- all of it
-def measure(eyes, w, h, theme, moved=False):
+def measure(eyes, w, h, theme, w_mm, moved=False):
     """The moving dot and the check. Returns a result; its mapping is None if too little was followed."""
+    line_s, back_s = pace(w_mm)
     page = screens.message_page(w, h, "Follow the dot with your eyes",
-                                "It moves like reading: eight lines, left to right, then six dots that stand still. 35 seconds.",
+                                "It moves like reading: eight lines, left to right, then six dots that stand still. "
+                                + how_long(line_s, back_s).capitalize() + ".",
                                 "Space  start          Esc  stop", theme,
                                 "You\u2019re sitting differently from last time, so once the longer way." if moved
                                 else "Keep your head still. Blinking is fine.")
@@ -210,8 +227,9 @@ def measure(eyes, w, h, theme, moved=False):
             at = (int(w * LEFT), int(ys[todo[0]]))
         for k in todo:
             page = screens.empty_page(w, h, theme, line=(LEFT, RIGHT, ys[k] / h))
-            glide(eyes, page, at, (int(w * LEFT), int(ys[k])), theme, BACK_S)
-            got = one_line(eyes, page, ys[k], w, theme)
+            slower = 1 + .4 * go                          # a missed line comes back slower
+            glide(eyes, page, at, (int(w * LEFT), int(ys[k])), theme, back_s * slower)
+            got = one_line(eyes, page, ys[k], w, theme, line_s * slower)
             at = (int(w * RIGHT), int(ys[k]))
             r = calibrate.followed(got["F"]["iris_side"], got["x"]) if got else 0.0
             if lines[k] is None or r > alike[k]:
@@ -219,7 +237,7 @@ def measure(eyes, w, h, theme, moved=False):
         todo = [k for k in range(LINES) if alike[k] < calibrate.FOLLOWED]
         if not todo or len(todo) == LINES:                # all good, or it is not about attention
             break
-    checks = still_dots(eyes, w, h, theme, at)
+    checks = still_dots(eyes, w, h, theme, at, back_s)
     keep = [k for k in range(LINES) if alike[k] >= calibrate.FOLLOWED]
     mapping = err = None
     if len(keep) >= 5 and min(keep) < 3 and max(keep) >= LINES - 3 and len(checks) >= 4:
@@ -231,12 +249,13 @@ def measure(eyes, w, h, theme, moved=False):
             "alike": [round(a, 2) for a in alike], "how": "eight lines"}
 
 
-def check_only(eyes, w, h, theme, earlier):
-    page = screens.message_page(w, h, "A quick check", "Look at each dot until it moves on. 10 seconds.",
+def check_only(eyes, w, h, theme, w_mm, earlier):
+    page = screens.message_page(w, h, "A quick check", "Look at each dot until it moves on. "
+                                + how_long(*pace(w_mm), lines=0).capitalize() + ".",
                                 "Space  start          Esc  stop", theme)
     start = (int(w * .5), int(h * .2))
     wait_for(lambda: screens.draw_dot(page, start, theme, pulse=(math.sin(time.monotonic() * 3) + 1) / 2), (32,))
-    checks = still_dots(eyes, w, h, theme, start)
+    checks = still_dots(eyes, w, h, theme, start, pace(w_mm)[1])
     if len(checks) < 4:
         return None
     mapping, err = calibrate.shift(earlier, [c[:3] for c in checks])
@@ -251,22 +270,24 @@ def numbers(done):
     return {"lines": [v and short(v) for v in done["lines"]], "checks": [short(c[3]) for c in done["checks"]]}
 
 
-def run(cap, mesh, w, h, theme="light", earlier=None, line_px=46, glasses=False):
+def run(cap, mesh, w, h, theme="light", earlier=None, line_px=46, glasses=False, w_mm=None):
     """None = stopped with Esc. Otherwise the best result: {mapping, err, px, why, ...};
     its mapping is None if the eyes could not be read and the reader carried on."""
     cv2.namedWindow(WIN, cv2.WND_PROP_FULLSCREEN)
     cv2.setWindowProperty(WIN, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
-    best = None
+    best, w_mm = None, w_mm or w * .25                    # a guess, if the screen does not say
+    if earlier and any("head_nod" in earlier[a]["use"] for a in ("across", "down")):
+        earlier = None                                    # see calibrate.py: learned the wrong thing
     try:
         if earlier:
-            best = check_only(Eyes(cap, mesh), w, h, theme, earlier)
+            best = check_only(Eyes(cap, mesh), w, h, theme, w_mm, earlier)
             said = best and verdict(best, line_px)
             if best and (said["good"] or said["level"] == "rough" and best["err"] < 1.2 * np.hypot(*earlier["px"].values())):
                 return {**best, "why": [], **said}         # about as good as it was: read
             best, earlier = None, "moved"                  # sitting differently: learn it afresh
         while True:
             eyes = Eyes(cap, mesh)
-            done = measure(eyes, w, h, theme, moved=earlier == "moved" and best is None)
+            done = measure(eyes, w, h, theme, w_mm, moved=earlier == "moved" and best is None)
             said = verdict(done, line_px)
             done = {**done, **said, "why": [] if said["good"] else reasons(eyes, done["lines"], done["alike"], done["px"], glasses)}
             if best and said["level"] == "poor":           # the same tip twice helps nobody

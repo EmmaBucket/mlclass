@@ -123,7 +123,7 @@ In a simulation with pretend readers, learning the *pattern* (word length and ra
 
 ### It learns your eyes from a dot that moves like reading
 
-Before reading with the camera on, a dot travels along eight lines, left to right, and you follow it with your eyes (35 seconds). It replaces nine dots that stood still. What changed, and why:
+Before reading with the camera on, a dot travels along eight lines, left to right, and you follow it with your eyes (50 seconds on a laptop, about a minute on a large monitor). It moves at a fixed speed over the desk, so it is not faster on a wider screen, and a missed line comes back slower. It replaces nine dots that stood still. What changed, and why:
 
 - **Hundreds of measurements instead of nine.** One glance away used to spoil a ninth of everything. Now the app sees whether your eyes moved the way the dot did, and shows only the missed lines again.
 - **Up and down is measured against the corners of the eye, not the eyelids.** The upper lid travels down with the eye, so the two movements cancelled each other out. In one real session left and right was nearly perfect (r = −.99) while the top and the middle of the screen looked the same.
@@ -131,17 +131,19 @@ Before reading with the camera on, a dot travels along eight lines, left to righ
 - **A result in words**: "left and right about a word off, up and down about 3 lines off", what the app can do with that, and what would help (light, distance, a turned head), each only if it was measured.
 - **Next time on the same screen: a 10-second check** that moves the earlier result to today's seat.
 
-Tested on pretend readers only, 48 per row, with a face model whose landmarks wander more and more. Typical miss up and down, in pixels (a line of text is about 50):
+**On real eyes, once so far** (one reader, glasses, a 27-inch class monitor, 17 minutes without the voice). On all 23 stretches where the page stood still, the new up-and-down measure moved down while the reader did (average r = .74). The old one went the wrong way on 87% of them (r = −.54). On dots it had not seen, the app was about 107 px off across and 89 px up and down, which is about a word and about two lines. The first version did worse (226 px up and down), because it also trusted the nod of the head: that follows the dot, but it does not follow reading, so it is no longer used.
+
+**On pretend readers**, 48 per row, with a face model whose landmarks wander more and more. Typical miss up and down, in pixels (a line of text is about 50):
 
 | How shaky the picture is | Nine dots, really | Nine dots, what they reported | Moving dot, really | Moving dot, what it reports |
 |---|---|---|---|---|
-| steady | 36 | 19 | 11 | 25 |
-| a little | 97 | 44 | 58 | 95 |
-| more | 164 | 72 | 104 | 161 |
-| a lot | 242 | 140 | 166 | 244 |
-| very | 288 | 159 | 206 | 312 |
+| steady | 35 | 19 | 31 | 43 |
+| a little | 101 | 46 | 57 | 83 |
+| more | 166 | 73 | 94 | 136 |
+| a lot | 254 | 141 | 159 | 237 |
+| very | 304 | 162 | 193 | 291 |
 
-(The reported numbers are for both directions together.) So it is better at every level, but on a shaky picture still lines off, and it now says so instead of flattering itself. **It has not been tested on real eyes yet.**
+(The reported numbers are for both directions together.) So it is better at every level, but on a shaky picture still lines off, and it now says so instead of flattering itself.
 
 One idea did not work: repairing the line afterwards from the order of reading. On pretend readers with a steady picture it found the right line 99% of the time. On the one real session where the truth is known, real eyes did no better (40% right) than eyes taken from another moment (40 to 45%), so it is not in the app.
 

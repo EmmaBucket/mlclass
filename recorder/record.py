@@ -1021,7 +1021,7 @@ class WordIndex:
 
 
 # ---------------------------------------------------------------------- main
-RECORDER_VERSION = "v32: follow a moving dot instead of nine still ones, and say what was off"
+RECORDER_VERSION = "v33: the dot moves at the speed of the eye, and the nod of the head is not trusted"
 
 
 def main():
@@ -1134,7 +1134,7 @@ def main():
         theme = screens.theme_for((resolve_text.prefs or {}).get("theme"))   # same background as the page
         tell_home("phase", "dots")
         eyes_done = dots.run(cap, face_mesh, screen_w, screen_h, theme, earlier,
-                             line_height(resolve_text.prefs), cfg["glasses"])
+                             line_height(resolve_text.prefs), cfg["glasses"], display_info()[0])
         if eyes_done is None:
             print("stopped before reading"); cap.release(); return
         mapping, err = eyes_done["mapping"], eyes_done["err"]

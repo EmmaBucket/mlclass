@@ -74,11 +74,16 @@ def fit_plain(norm_xy, screen_xy):
 #
 # Which numbers say "up" or "down" best differs per face, glasses and camera height. So
 # several sets are tried, and the one that predicts LINES IT HAS NOT SEEN wins.
+#
+# How far the head NODS is recorded but may not be used. While following the dot the head
+# sinks a little with every line, so the nod looks like the best clue of all; while reading
+# it does not. On the first real reading (31 December 2026) it made up and down 226 px off
+# instead of 89, on dots it had not seen. The head's TURN does help, for left and right.
 SETS = {"lids": ("norm_x", "norm_y"),
         "corners": ("iris_side", "iris_drop"),
         "corners + opening": ("iris_side", "iris_drop", "lid_gap"),
-        "corners + opening + head": ("iris_side", "iris_drop", "lid_gap", "head_turn", "head_nod")}
-USED = sorted({k for s in SETS.values() for k in s})
+        "corners + opening + turn": ("iris_side", "iris_drop", "lid_gap", "head_turn")}
+USED = sorted({k for s in SETS.values() for k in s} | {"head_nod"})
 FOLLOWED = 0.8                       # how alike eye and dot must move for a line to count
 ACROSS_MS, DOWN_MS = 250, 900        # reading jumps across often, but stays on a line for seconds
 
