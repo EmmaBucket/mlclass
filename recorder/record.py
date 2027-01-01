@@ -527,6 +527,37 @@ def _next_link(html_text, base_url):
     return None
 
 
+_DECOR = {"rounded-full", "avatar", "icon", "logo", "emoji", "badge", "invisible", "sr-only"}     # how pages name their small change
+SMALL = 64                              # px: anything this small is an icon, not a figure
+
+
+def picture_line(a):
+    """An <img> tag's attributes -> its line in the text file, or "" if it only decorates the page.
+
+    The line keeps the width the author gave it: ![what it shows](address){w=672}. Pages carry
+    many pictures that are not part of the article. One blog post of 2,500 words had 25 of them,
+    all portraits of its readers and covers of other posts, each a few millimetres wide on the
+    original page and up to a full column wide here (31 December 2026)."""
+    names = {c.strip("!").split(":")[-1] for c in (a.get("class") or "").split()}
+    alt = re.sub(r"[\[\]\s]+", " ", a.get("alt") or "").strip()
+
+    def px(side):
+        m = (re.match(r"\s*(\d+)(?:px)?\s*$", a.get(side) or "")
+             or re.search(rf"(?:^|;)\s*{side}\s*:\s*(\d+)(?:\.\d+)?px", a.get("style") or ""))
+        if m:
+            return int(m.group(1))
+        for c in names:                                    # Tailwind: size-9 is 36 px
+            m = re.match(rf"(?:size|{side[0]})-(\d+)$", c)
+            if m:
+                return int(m.group(1)) * 4
+        return None
+    w, h = px("width"), px("height")
+    if (not a.get("src") or names & _DECOR or a.get("aria-hidden") == "true" or a.get("role") == "presentation"
+            or re.search(r"\b(?:avatar|logo|icon)$", alt, re.I) or max(w or 0, h or 0) in range(1, SMALL)):
+        return ""
+    return f"![{alt}]({a['src']})" + (f"{{w={w}}}" if w and w >= SMALL else "")
+
+
 def fetch_article_text(url):
     """Pull the readable text out of a web page: headings, paragraphs, list
     items -- skipping script/style/nav chrome. Deliberately simple (stdlib
@@ -535,7 +566,7 @@ def fetch_article_text(url):
     from html.parser import HTMLParser
 
     class Grab(HTMLParser):
-        KEEP = {"p", "h1", "h2", "h3", "li"}
+        KEEP = {"p", "h1", "h2", "h3", "li", "figcaption"}
         CODE = {"pre"}                      # code and console output: keep verbatim
         SKIP = {"script", "style", "nav", "footer", "header", "aside"}
         EMPH = {"strong": "**", "b": "**", "em": "*", "i": "*", "code": "`"}
@@ -548,10 +579,9 @@ def fetch_article_text(url):
         def handle_starttag(self, tag, attrs):
             if tag == "img" and not self.skipping:
                 # figures are blocks of their own, not text inside a paragraph
-                src = dict(attrs).get("src", "")
-                alt = dict(attrs).get("alt", "figure")
-                if src:
-                    self.blocks.append(f"![{alt}]({src})")
+                line = picture_line(dict(attrs))
+                if line:
+                    self.blocks.append(line)
                 return
             if tag in self.SKIP: self.skipping += 1
             elif tag in self.CODE and not self.skipping:
@@ -583,7 +613,10 @@ def fetch_article_text(url):
                 # keep natural spacing around markers: squeezing them made
                 # "the **console** (the" render as "the**console**(the"
                 text = re.sub(r"\s{2,}", " ", text)
-                if len(text.split()) >= 3 or getattr(self, "level", ""):
+                if tag == "figcaption":             # belongs to the picture above it: same block, next line
+                    if text and self.blocks and re.match(r"!\[[^\n]*$", self.blocks[-1]):
+                        self.blocks[-1] += "\n" + text
+                elif len(text.split()) >= 3 or getattr(self, "level", ""):
                     self.blocks.append(getattr(self, "level", "") + text)
                 self.buf = []
                 self.level = ""
@@ -635,12 +668,19 @@ def fetch_article_text(url):
               }
               return out;
             }
-            const blocks = [...document.querySelectorAll('p, h1, h2, h3, li, pre, img')]
+            const drawn = (el) => { const b = el.getBoundingClientRect(), s = getComputedStyle(el);      // a figure, or decoration?
+              return s.visibility !== 'hidden' && s.display !== 'none' && !(Math.max(b.width, b.height) < SMALL_PX && el.complete)
+                && !/\\b(avatar|logo|icon)$/i.test(el.alt || ''); };
+            const blocks = [...document.querySelectorAll('p, h1, h2, h3, li, pre, img, figcaption')]
               .filter(el => !el.closest('nav, footer, aside, header'))
               .filter(el => !(el.tagName !== 'PRE' && el.closest('pre')))
+              .filter(el => el.tagName !== 'IMG' || drawn(el))
+              .filter(el => el.tagName === 'FIGCAPTION' || !el.closest('figcaption'))
               .map(el => {
                 if (el.tagName === 'IMG')            // plots, diagrams, figures
-                  return '![' + (el.alt || 'figure').replace(/[\\[\\]]/g, '') + '](' + el.src + ')';
+                  return '![' + (el.alt || '').replace(/[\\[\\]\\s]+/g, ' ').trim() + '](' + el.src + ')'
+                       + (el.getBoundingClientRect().width >= SMALL_PX ? '{w=' + Math.round(el.getBoundingClientRect().width) + '}' : '');
+                if (el.tagName === 'FIGCAPTION') return 'CAPTION ' + markup(el).replace(/\\s+/g, ' ').trim();
                 if (el.tagName === 'PRE')
                   return '```\\n' + el.innerText.replace(/\\s+$/, '') + '\\n```';
                 const txt = markup(el).replace(/\\s+/g, ' ').trim();
@@ -651,7 +691,12 @@ def fetch_article_text(url):
                            || t.split(' ').length >= 3);
             const n = document.querySelector('link[rel=next], a.navigation-next, a[rel=next]');
             return [blocks, n ? n.href : null];
-        """)
+        """.replace("SMALL_PX", str(SMALL)))
+        for i in range(len(blocks) - 1, 0, -1):            # a caption goes into its picture's block, on the next line
+            if blocks[i].startswith("CAPTION "):
+                if blocks[i - 1].startswith("![") and len(blocks[i]) > 8:
+                    blocks[i - 1] += "\n" + blocks[i][8:]
+                del blocks[i]
         fetch_article_text.next_url = nxt
         return "\n\n".join(blocks)
     finally:
@@ -667,6 +712,8 @@ def fetch_images(text, base_url, out_dir):
     import hashlib
     import urllib.parse
     import urllib.request
+
+    from recorder import adapt
     img_dir = os.path.join(out_dir, "img")
     os.makedirs(img_dir, exist_ok=True)
     got = [0]
@@ -675,6 +722,7 @@ def fetch_images(text, base_url, out_dir):
         alt, src = m.group(1), urllib.parse.urljoin(base_url, m.group(2))
         if src.startswith("data:"):
             return m.group(0)
+        given = m.group(3) or ""
         ext = os.path.splitext(urllib.parse.urlparse(src).path)[1][:5] or ".png"
         name = hashlib.sha1(src.encode()).hexdigest()[:16] + ext
         path = os.path.join(img_dir, name)
@@ -689,10 +737,12 @@ def fetch_images(text, base_url, out_dir):
             except Exception as e:
                 print(f"  (figure not fetched: {e})")
                 return ""
+        if not given and max(adapt.picture_size(path) or (SMALL,)) < SMALL:      # an icon after all
+            return ""
         got[0] += 1
-        return f"![{alt}](img/{name})"
+        return f"![{alt}](img/{name}){given}"
 
-    out = re.sub(r"!\[([^\]]*)\]\(([^)]+)\)", grab, text)
+    out = re.sub(r"!\[([^\]]*)\]\(([^)]+)\)(\{w=\d+\})?", grab, text)
     if got[0]:
         print(f"  {got[0]} figure(s) saved with the chapter")
     return out
@@ -1034,7 +1084,7 @@ class WordIndex:
 
 
 # ---------------------------------------------------------------------- main
-RECORDER_VERSION = "v34: a dot that glides at the pace you pick, and a voice that reads on without gaps"
+RECORDER_VERSION = "v35: a shorter dot if you want it, pictures as their author made them, and missed parts explained"
 
 
 def main():
@@ -1145,19 +1195,23 @@ def main():
         earlier = json.loads(prev[1]) if prev else None
         if earlier and earlier.get("kind") != "follow":        # made with the nine dots: learn it afresh
             earlier = None
+        if earlier:
+            earlier = dots.up_to_date(conn, prev[0], earlier)
         theme = screens.theme_for((resolve_text.prefs or {}).get("theme"))   # same background as the page
         tell_home("phase", "dots")
         browser = open_window(url, theme)
         try:
             eyes_done = dots.run(cap, face_mesh, browser, theme, earlier, line_height(resolve_text.prefs),
                                  text_width(resolve_text.prefs), cfg["glasses"], display_info()[0], screen_w,
-                                 int(db.get_setting(conn, f"dot_speed_{uid}", dots.USUAL)))
+                                 int(db.get_setting(conn, f"dot_speed_{uid}", dots.USUAL)),
+                                 db.get_setting(conn, f"dot_length_{uid}", "full"))
         except BaseException:
             browser.quit(); cap.release()                 # never leave an empty window behind
             raise
         if eyes_done is None:
             print("stopped before reading"); browser.quit(); cap.release(); return
         db.set_setting(conn, f"dot_speed_{uid}", eyes_done["step"])
+        db.set_setting(conn, f"dot_length_{uid}", eyes_done["length"])
         mapping, err = eyes_done["mapping"], eyes_done["err"]
         if eyes_done["how"] == "quick check":
             calib_note = f"calibration reused from session {prev[0]} ({prev[3][:10]}), moved to today's seat"

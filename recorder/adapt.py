@@ -63,6 +63,39 @@ def hardness(word, model=None):
     return 1 / (1 + math.exp(-logit))
 
 
+FIG_MAX = 760            # px: about as wide as pictures get in an article
+
+
+def picture_size(path):
+    """(width, height) of a picture file in px, or None."""
+    try:
+        if path.lower().endswith(".svg"):
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                tag = re.search(r"<svg\b[^>]*>", fh.read(20000), re.S).group(0)
+            m = [re.search(rf'\b{k}="([\d.]+)(?:px)?"', tag) for k in ("width", "height")]
+            if all(m):
+                return tuple(max(1, round(float(v.group(1)))) for v in m)
+            box = re.search(r'viewBox="[\d.\s,-]*?([\d.]+)[\s,]+([\d.]+)"', tag)
+            return tuple(max(1, round(float(v))) for v in box.groups()) if box else None
+        from PIL import Image
+        with Image.open(path) as im:
+            return im.size
+    except Exception:                    # missing, broken, or a kind this computer cannot read
+        return None
+
+
+def see_through(path):
+    """Would the page show through this picture? Drawings (svg) usually have no background."""
+    try:
+        if path.lower().endswith(".svg"):
+            return True
+        from PIL import Image
+        with Image.open(path) as im:
+            return "transparency" in im.info or ("A" in im.getbands() and im.getchannel("A").getextrema()[0] < 250)
+    except Exception:
+        return False
+
+
 def _tokenize(par):
     """Split a paragraph into (word, style) pairs, where style comes from the
     ORIGINAL document: **bold**, *italic*, `code`. Word-level granularity keeps
@@ -318,14 +351,34 @@ def _protect_math(par):
     return _MATH_RE.sub(grab, par), store
 
 
-def _state_line(model):
-    """One line telling the reader how much of this page is tuned to them."""
+def _from_you(model, prefs, wpm, tapped, earlier, spaces, moved, swapped):
+    """What this page took from the reader, and what each thing changed HERE. The word model is
+    compared with an average reader's on the same text, so that "learned" never sounds like
+    more than it did."""
+    typo = (prefs or {}).get("typo") or {}
+    own = [m.capitalize() for m in ("comfort", "focus", "skim") if typo.get(m)]
+    many = lambda n, one, more: f"{n} {one if n == 1 else more}"  # noqa: E731
+    rows = [("Your layout", f"{' and '.join(own)} {'uses' if len(own) == 1 else 'use'} the size and spacing you set." if own else
+             "The standard size and spacing, until you change them under Aa."),
+            ("Your pace", f"{int(wpm)} words a minute. It sets the voice, the minutes left, and when a part counts as read."),
+            ("Words you tapped", f"{many(tapped, 'comes', 'come')} back in this text: listed before it, and underlined." if tapped else
+             "None of them comes back in this text.")]
+    if earlier:
+        rows.append(("Last time", f"{many(earlier, 'part that slipped away has', 'parts that slipped away have')} a note above it." if earlier == 1 else
+                     f"{earlier} parts that slipped away have a note above them."))
     if not model:
-        return "What the page expects to be hard: the general model, until you have tapped some words for help."
-    how = [f"{model['taps']} words you tapped"] if model.get("taps") else []
-    how += [f"{model['n_words']:,} words followed by the camera"] if model.get("n_words") else []
-    return (f"What the page expects to be hard: <b>{model['weight_you']:.0%} learned from you</b> "
-            f"({' and '.join(how)}).")
+        rows.append(("Hard words", "Expected as for an average reader, until you have tapped 15 words for help."))
+    else:
+        how = [many(model["taps"], "word you tapped", "words you tapped")] if model.get("taps") else []
+        how += [f"{model['n_words']:,} words followed by the camera"] if model.get("n_words") else []
+        did = [f"moved {many(moved, 'breathing space', 'breathing spaces')}"] if moved else []
+        did += [f"changed {many(swapped, 'word', 'words')} in the list"] if swapped else []
+        rows.append(("Hard words", f"{model['weight_you']:.0%} learned from you ({' and '.join(how)}). In this text that "
+                     + (" and ".join(did) + "." if did else "changed nothing yet, compared with an average reader.")))
+    rows.append(("Breathing spaces", f"{many(spaces, 'extra space', 'extra spaces')} in long, heavy paragraphs. Only Comfort shows them." if spaces else
+                 "None needed: no paragraph here is long and heavy enough."))
+    return ("<h5>What this page took from your reading</h5><dl class='you'>"
+            + "".join(f"<dt>{a}</dt><dd>{b}</dd>" for a, b in rows) + "</dl>")
 
 
 CSS = TOKENS + """
@@ -398,7 +451,8 @@ body { margin:0; background:var(--bg); color:var(--ink);
 #help dl { display:grid; grid-template-columns:max-content 1fr; gap:10px 18px; margin:0; }
 #help dt { font-weight:600; } #help dd { margin:0; }
 #help kbd { font:600 14px var(--ui); background:var(--sunken); border-radius:6px; padding:3px 9px; }
-#help p { color:var(--ink-muted); font-size:14px; margin:18px 0; }
+#help h5 { margin:26px 0 12px; font-size:17px; font-weight:600; }
+#help .you { margin-bottom:20px; gap:8px 18px; font-size:15px; line-height:1.45; } #help .you dt { font-weight:500; color:var(--ink-muted); }
 
 /* ---- the reading surface ---- */
 #text { margin:44px auto; padding:0 24px; max-width:var(--measure);
@@ -449,12 +503,16 @@ body.skim pre.code .cl, body.comfort pre.code .cl, body.focus pre.code .cl { opa
 .mathdisp { display:block; text-align:center; margin:16px 0; font-size:1.15em; }
 body.skim #text p span.math, body.skim #text p span.mathdisp { opacity:1; }
 
-/* figures: white plates so the plot's own colours survive dark mode */
-figure.fig { margin:22px 0; text-align:center; }
-figure.fig img { max-width:100%; height:auto; border:1px solid var(--line); border-radius:6px;
-                 background:var(--fig-plate); padding:6px; }
-figure.fig figcaption { font:13px/1.5 var(--ui); color:var(--ink-muted); margin-top:6px; }
-body.skim figure.fig img { opacity:1; }
+/* Pictures belong to the author. They keep the width they had on the original page, in every
+   mode and at every text size: --w comes from the picture, never from the text column. Only a
+   see-through one gets a light plate, or its dark lines would vanish on a dark page. */
+#text figure.fig { width:min(calc(100vw - var(--side,0px) - 48px), max(100%, var(--w,760px) + 20px)); margin:26px 0 26px 50%;
+                   transform:translateX(-50%); text-align:center; }
+figure.fig img { width:var(--w,auto); max-width:100%; height:auto; border-radius:4px; }
+figure.fig img.plate { background:var(--fig-plate); padding:8px; border-radius:8px; }
+figure.fig figcaption { font:15px/1.5 var(--ui); letter-spacing:0; word-spacing:0; color:var(--ink-muted); margin:8px auto 0; max-width:var(--w,760px); }
+body.notes-open, body.text-open { --side:336px; }
+@media (max-width:820px) { body.notes-open, body.text-open { --side:0px; } }
 
 /* next chapter */
 #next { display:block; margin:40px auto 80px; max-width:var(--measure); padding:16px 20px;
@@ -505,9 +563,9 @@ body.focusing #text p.here, body.focusing #text pre.here { opacity:1; }
 #left { position:fixed; right:14px; bottom:12px; font:12px var(--ui);
         color:var(--ink-muted); background:var(--surface); padding:5px 10px; border-radius:12px;
         border:1px solid var(--line); z-index:12; }
-/* With short lines the text column gets very narrow. Code, figures and the
-   say-it-back card keep a usable width and stay centred on the column. */
-#text pre.code, #text figure.fig, #text .recall {
+/* With short lines the text column gets very narrow. Code and the say-it-back
+   card keep a usable width and stay centred on the column. */
+#text pre.code, #text .recall {
   width:max(100%, min(600px, calc(100vw - 48px))); margin-left:50%; transform:translateX(-50%); }
 .recall { margin:26px auto; background:var(--surface);
           border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:10px;
@@ -614,12 +672,17 @@ body.rewards #beads:not(:empty) { display:flex; }
 #goal button:first-child { background:var(--accent); color:var(--on-accent); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } .resume { background:var(--accent-soft); } }
 /* parts passed over, or read while the eyes were elsewhere: a mark in the margin only */
-#text p.missed:not(.here)::before { content:""; position:absolute; left:-18px; top:.35em; bottom:.35em;
-                       border-left:3px dotted var(--ink-muted); opacity:.6; }
+#text .gapmark { position:absolute; left:-24px; top:.2em; bottom:.2em; width:18px; min-height:24px; padding:0; border:0; background:none; cursor:help; }
+#text .gapmark::before { content:""; position:absolute; left:6px; top:.15em; bottom:.15em; border-left:3px dotted var(--ink-muted); opacity:.6; }
+#text .gapmark:hover::before, #text .gapmark:focus-visible::before { border-color:var(--accent); opacity:1; } #text p.here > .gapmark { display:none; }
 #gaps { margin:44px 0 0; padding:20px 22px; border-radius:14px; background:var(--sunken); font:17px/1.5 var(--ui); letter-spacing:0; word-spacing:0; }
-#gaps b { display:block; font-weight:600; font-size:19px; } #gaps button { display:block; width:100%; text-align:left; margin-top:8px;
-        padding:11px 14px; min-height:46px; border:1px solid var(--line-strong); border-radius:10px; background:var(--surface); color:var(--ink); font:16px/1.4 var(--ui); cursor:pointer; }
-#gaps button:hover { border-color:var(--accent); } #gaps button.quiet { border-color:transparent; background:none; color:var(--ink-muted); }
+#gaps > b { display:block; font-weight:600; font-size:19px; }
+#gaps .gap { margin-top:14px; padding:16px 18px; border-radius:12px; border:1px solid var(--line); background:var(--surface); }
+#gaps .gap b { font-weight:600; } #gaps .why { color:var(--ink-muted); font-size:16px; margin-top:2px; }
+#gaps .says { margin-top:10px; padding-left:14px; border-left:3px solid var(--accent); } #gaps .word { margin-top:8px; font-size:16px; color:var(--ink-muted); } #gaps .word b { color:var(--ink); }
+#gaps .do { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
+#gaps button { padding:9px 16px; min-height:44px; border:1px solid var(--line-strong); border-radius:10px; background:none; color:var(--ink); font:600 16px/1.4 var(--ui); cursor:pointer; }
+#gaps button:hover { border-color:var(--accent); } #gaps button.quiet { margin-top:12px; border-color:transparent; color:var(--ink-muted); font-weight:500; }
 body.skim #text p span[data-w] { color:var(--ink-dim); }
 body.skim #text p span.lead { color:var(--ink); font-weight:500; }
 body.skim #text p span.b { color:var(--ink); }
@@ -677,6 +740,17 @@ const TYPO_KEYS = {size:["--size","px"], lead:["--lead",""], measure:["--measure
                    wsp:["--wsp","em"], lsp:["--lsp","em"]};
 let TYPO = (() => { try { return JSON.parse(localStorage.getItem("typo") || "null")
                               || (PREFS && PREFS.typo) || {}; } catch(e){ return {}; } })();
+// Whatever changes the layout, the line being read stays where it is. Switching from Comfort to
+// Focus used to leave the scroll position alone while the text shrank under it: on 31 December
+// 2026 that carried the reader 17 paragraphs ahead, and the app then said those had "slipped past".
+function stay(change){
+  if (window.scrollY < 5){ change(); return; }
+  const p = document.querySelector("#text .speaking") || currentPar(), low = window.innerHeight * .42;
+  const at = p && p.getBoundingClientRect().top < 60 ? [...p.querySelectorAll("span[data-w]")].find(s => s.getBoundingClientRect().bottom > low) || p : p;
+  const y = at ? at.getBoundingClientRect().top : 0;
+  change();
+  if (at) window.scrollBy({top: at.getBoundingClientRect().top - y, behavior: "instant"});
+}
 function applyTypo(){
   const mine = TYPO[window.__profile] || {};
   for (const k of Object.keys(TYPO_KEYS)){
@@ -697,8 +771,7 @@ const SHORT_MEASURE = {comfort:"25ch", focus:"20ch", skim:"21ch"};
 function toggleShort(){
   const m = TYPO[window.__profile] = TYPO[window.__profile] || {};
   if (m.short) delete m.short; else m.short = 1;
-  localStorage.setItem("typo", JSON.stringify(TYPO));
-  applyTypo(); publishPrefs(); bumpLayout();
+  keepPlace();
   nudge(m.short ? "Short lines on" : "Short lines off");
 }
 function currentTypo(){
@@ -727,13 +800,11 @@ function syncTypoPanel(){
 function setTypo(k, val){
   TYPO[window.__profile] = TYPO[window.__profile] || {};
   TYPO[window.__profile][k] = +val;
-  localStorage.setItem("typo", JSON.stringify(TYPO));
-  applyTypo(); publishPrefs(); bumpLayout();
+  keepPlace();
 }
 function resetTypo(){
   delete TYPO[window.__profile];
-  localStorage.setItem("typo", JSON.stringify(TYPO));
-  applyTypo(); publishPrefs(); bumpLayout();
+  keepPlace();
   nudge("Back to the standard " + window.__profile + " layout");
 }
 function showText(open){
@@ -741,16 +812,19 @@ function showText(open){
   const want = (open === undefined) ? !panel.classList.contains("open") : open;
   if (want) showNotes(false);
   panel.classList.toggle("open", want);
-  document.body.classList.toggle("text-open", want);
+  stay(() => document.body.classList.toggle("text-open", want));
   if (want) syncTypoPanel();
   bumpLayout();
 }
 window.__profile = pref("profile", DEFAULT_PROFILE);
 function setProfile(p){
   window.__profile = p; localStorage.setItem("profile", p); publishPrefs();
-  applyTypo(); bumpLayout();
-  document.body.classList.remove(...PROFILES);     // only the layout: open panels and the
-  document.body.classList.add(p);                  // spotlight used to be wiped here too
+  stay(() => {
+    applyTypo();
+    document.body.classList.remove(...PROFILES);   // only the layout: open panels and the
+    document.body.classList.add(p);                // spotlight used to be wiped here too
+  });
+  bumpLayout();
   for (const b of document.querySelectorAll("#bar button[data-p]"))
     b.classList.toggle("on", b.dataset.p === p);
 }
@@ -962,6 +1036,52 @@ function findGaps(){
   const ps = paragraphs(), ok = ps.map(enough), first = ok.indexOf(true), last = ok.lastIndexOf(true);
   return ps.map((p, i) => [p, i]).filter(([p, i]) => wordsIn(p) >= 15 && (drifted.has(p) || (i > first && i < last && !ok[i])));
 }
+// Gaps next to each other under one heading are one part, not five.
+function headingOf(p){ let e = p; while ((e = e.previousElementSibling)) if (/^H[23]$/.test(e.tagName)) return e.innerText.trim(); return ""; }
+function gapParts(){
+  const out = [], ps = paragraphs();
+  for (const [p, i] of findGaps()){
+    const g = out[out.length - 1], h = headingOf(p);
+    if (g && g.head === h && ps.slice(g.last + 1, i).every(q => wordsIn(q) < 15)){ g.ps.push(p); g.last = i; }
+    else out.push({head: h, ps: [p], first: i, last: i});
+  }
+  return out;
+}
+const spell = (s) => s < 1 ? "less than a second" : s < 1.5 ? "about a second" : s < 10 ? "about " + Math.round(s) + " seconds"
+  : s < 55 ? "about " + Math.round(s / 5) * 5 + " seconds" : s < 90 ? "about a minute" : "about " + Math.round(s / 60) + " minutes";
+// Why it is marked, in the numbers the decision was made with.
+function whyMissed(ps){
+  const one = ps.length === 1, it = one ? "it" : "them";
+  if (ps.every(p => drifted.has(p))) return "The voice read " + it + " while your eyes were somewhere else.";
+  const had = ps.reduce((n, p) => n + (chance.get(p) || 0), 0), need = ps.reduce((n, p) => n + wordsIn(p), 0) / Math.max(60, tts.wpm) * 60;
+  return (one ? "It" : "These " + ps.length + " paragraphs") + " got " + spell(had) + " of your time. At your pace " + (one ? "it takes " : "they take ") + spell(need) + ".";
+}
+// What it says, in the author's own words: the sentence with most of the words this text keeps
+// coming back to (Luhn 1958). Nothing is made up, and nothing leaves the computer.
+const COMMON = new Set("about after again another because before being between could different during every first found given great however large little makes might never often other people really right shall should since small something still their there these thing things think those though three through under until using where which while whose within without would years".split(" "));
+let often = null;
+function keySentence(ps){
+  if (!often){ often = new Map();
+    for (const s of document.querySelectorAll("#text p span[data-w]")){ const w = cleanWord(s.innerText); if (w.length > 4 && !COMMON.has(w)) often.set(w, (often.get(w) || 0) + 1); } }
+  let best = null, top = 0;
+  for (const p of ps){
+    let line = [], nth = 0;
+    const spans = [...p.querySelectorAll("span[data-w]")];
+    spans.forEach((s, k) => {
+      line.push(s.innerText.trim());
+      if (!/[.!?]["\u201d')]*$/.test(line[line.length - 1]) && k < spans.length - 1) return;
+      const words = new Set(line.map(cleanWord)), score = [...words].reduce((n, w) => n + Math.min(8, often.get(w) || 0), 0) / (line.length + 6) * (nth++ ? 1 : 1.3);
+      if (line.length > 6 && line.length < 40 && score > top){ top = score; best = line.join(" "); }
+      line = [];
+    });
+  }
+  return best || opening(ps[0], 16) + " \u2026";
+}
+// Its words from the list at the top of the page, with their meanings.
+function wordsOf(ps){
+  const here = new Set(ps.flatMap(p => [...p.querySelectorAll("span[data-w]")].map(s => { const w = cleanWord(s.innerText); return (GLOSS[w] || {}).base || w; })));
+  return [...document.querySelectorAll("#text .know div")].map(d => [d.children[0].textContent, d.children[1].textContent]).filter(([w]) => here.has(w)).slice(0, 2);
+}
 const opening = (p, n) => [...p.querySelectorAll("span[data-w]")].slice(0, n || 9).map(e => e.innerText.trim()).join(" ");
 window.setDrift = function(i, away){
   const p = paragraphs()[i]; if (!p) return "";
@@ -970,22 +1090,34 @@ window.setDrift = function(i, away){
 function updateGaps(){
   if (document.documentElement.dataset.test) return;                 // the test page stays plain
   const gaps = findGaps(), set = new Set(gaps.map(g => g[0]));
-  for (const p of paragraphs()) p.classList.toggle("missed", set.has(p));
-  const key = gapsClosed ? "" : gaps.map(g => g[1]).join(), old = document.getElementById("gaps");
+  for (const p of paragraphs()){
+    const m = p.querySelector(".gapmark");
+    if (set.has(p) === !!m) continue;
+    if (m){ m.remove(); continue; }
+    const b = document.createElement("button"); b.className = "gapmark"; b.setAttribute("aria-label", "Why is this part marked?");
+    b.onclick = (e) => { e.stopPropagation(); nudge(whyMissed([p]) + " The mark goes once you have read it.", 9000); };
+    p.prepend(b);
+  }
+  const found = gapsClosed ? [] : gapParts().filter(g => g.ps.reduce((n, p) => n + wordsIn(p), 0) >= 25);      // a line or two is not worth a question
+  const key = found.map(g => g.ps.map(p => wordsIn(p)) + "@" + g.first).join(), old = document.getElementById("gaps");
   if ((old ? old.dataset.key : "") === key) return;
   if (old) old.remove();
   if (key){
-    const card = document.createElement("div"), b = document.createElement("b"), d = document.createElement("div");
-    card.id = "gaps"; card.dataset.key = key; b.textContent = "Before you go"; 
-    d.textContent = gaps.length === 1 ? "This part may have slipped past you." : "These parts may have slipped past you.";
-    card.append(b, d);
-    for (const [p, i] of gaps.slice(0, 4)){
-      const go = document.createElement("button"); go.textContent = opening(p, 10) + " \u2026";
-      go.onclick = () => { report("gaps", "went back"); drifted.delete(p);
-        if (tts.on || gapsOffered) startFrom(i);
-        else { p.scrollIntoView({block:"center", behavior:"smooth"}); p.classList.add("resume"); setTimeout(() => p.classList.remove("resume"), 2600); } };
-      card.append(go);
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+    const card = el("div"), more = found.length - 4;
+    card.id = "gaps"; card.dataset.key = key;
+    card.append(el("b", "", "Before you go"), el("div", "", (found.length === 1 ? "This part" : "These parts") + " may have slipped past you. Here is why, and what " + (found.length === 1 ? "it says." : "they say.")));
+    // the longest ones, in the order of the text
+    for (const g of found.map(g => [g, g.ps.reduce((n, p) => n + wordsIn(p), 0)]).sort((a, b) => b[1] - a[1]).slice(0, 4).map(x => x[0]).sort((a, b) => a.first - b.first)){
+      const box = el("div", "gap"), row = el("div", "do"), there = el("button", "", "Take me there"), listen = el("button", "", "Read it to me");
+      box.append(el("b", "", g.head || opening(g.ps[0], 6) + " \u2026"), el("div", "why", whyMissed(g.ps)), el("div", "says", "\u201c" + keySentence(g.ps) + "\u201d"));
+      for (const [w, means] of wordsOf(g.ps)){ const d = el("div", "word"); d.append(el("b", "", w), ": " + means); box.append(d); }
+      there.onclick = () => { report("gaps", "went back"); g.ps.forEach(p => drifted.delete(p)); if (tts.on) stopTTS(); clearTimeout(tts.timer);
+        const p = g.ps[0]; p.scrollIntoView({block:"center", behavior:"smooth"}); p.classList.add("resume"); setTimeout(() => p.classList.remove("resume"), 2600); };
+      listen.onclick = () => { report("gaps", "listened"); g.ps.forEach(p => drifted.delete(p)); startFrom(g.first, g.last); };
+      row.append(there, listen); box.append(row); card.append(box);
     }
+    if (more > 0) card.append(el("div", "why", more + " shorter " + (more === 1 ? "part has" : "parts have") + " a dotted line in the margin."));
     const no = document.createElement("button"); no.className = "quiet"; no.textContent = "I\u2019m fine, carry on";
     no.onclick = () => { report("gaps", "carried on"); gapsClosed = true; const roll = tts.on && gapsOffered; updateGaps(); if (roll) goNext(); };
     card.append(no);
@@ -1128,10 +1260,7 @@ function moreSpace(t){
 }
 // Changing the spacing moves every line. The line being read must not move.
 function keepPlace(){
-  const at = document.querySelector("#text .speaking") || currentPar(), y = at ? at.getBoundingClientRect().top : 0;
-  localStorage.setItem("typo", JSON.stringify(TYPO)); applyTypo(); publishPrefs();
-  if (at) window.scrollBy({top: at.getBoundingClientRect().top - y, behavior: "instant"});
-  bumpLayout();
+  localStorage.setItem("typo", JSON.stringify(TYPO)); stay(applyTypo); publishPrefs(); bumpLayout();
 }
 function goalReached(part){
   const treat = (pref("treat", "") || "").trim(), el = document.createElement("div"), b = document.createElement("b"), d = document.createElement("div"), row = document.createElement("div");
@@ -1539,7 +1668,7 @@ function showNotes(open){
   if (want){ const tp = document.getElementById("textpanel");
              if (tp){ tp.classList.remove("open"); document.body.classList.remove("text-open"); } }
   panel.classList.toggle("open", want);
-  document.body.classList.toggle("notes-open", want);
+  stay(() => document.body.classList.toggle("notes-open", want));
   bumpLayout();
 }
 document.addEventListener("keydown", (e) => {
@@ -1671,7 +1800,7 @@ function resumeTTS(){
   // eye-tracker's "away" pause first, or speak() goes into a paused engine and
   // she gets silence under a lit stop button.
   tts.paused = false; window.__ttsPaused = false;
-  haltEngine(); tts.on = true; publish(); speakPar(i, w);
+  haltEngine(); tts.on = true; tts.until = null; publish(); speakPar(i, w);
   if (voices().length && !voices().some(natural) && !sessionStorage.getItem("basicvoice")){       // once per reading
     sessionStorage.setItem("basicvoice", "1"); nudge("This is a basic voice. Aa shows how to get a smoother one, free.", 6000); }
 }
@@ -1684,13 +1813,13 @@ function bumpWpm(d){
   localStorage.setItem("wpm", tts.wpm); publish(); publishPrefs();
   restartHere();                                  // take effect from this word on
 }
-function startFrom(i){
+function startFrom(i, until){                // until: the last paragraph to read, if only a part is wanted
   // Reject an index that is not a paragraph of THIS page: only the read-along
   // chain itself may reach speakPar's end-of-chapter branch, which navigates.
   if (!(i >= 0 && i < paragraphs().length)) { stopTTS(); return; }
   tts.paused = false; window.__ttsPaused = false;   // an explicit start beats "away"
   if (paragraphs()[i].dataset.read) backIn.add(paragraphs()[i]);       // going over it again
-  haltEngine(); tts.on = true; publish(); speakPar(i);
+  haltEngine(); tts.on = true; tts.until = until === undefined ? null : until; publish(); speakPar(i);
 }
 // macOS ships several voice tiers. The default is the flat robotic one; the
 // Siri / Premium / Enhanced voices are markedly more human. Pick the best
@@ -1800,7 +1929,7 @@ function sayPar(i, startWord){
   u.onstart = () => {
     if (myGen !== tts.gen || !tts.on) return;
     tts.par = i; tts.word = from;
-    if (i + 1 < pars.length && !card() && tts.ahead <= i){ tts.ahead = i + 1; speechSynthesis.speak(sayPar(i + 1, 0)); }
+    if (i + 1 < pars.length && i !== tts.until && !card() && tts.ahead <= i){ tts.ahead = i + 1; speechSynthesis.speak(sayPar(i + 1, 0)); }
   };
   u.onboundary = (e) => {
     if (myGen !== tts.gen) return;                 // a stale utterance talking
@@ -1817,6 +1946,7 @@ function sayPar(i, startWord){
   };
   u.onend = () => {
     if (myGen !== tts.gen || !tts.on || tts.ahead > i) return;      // cancelled, or the next one is already on its way
+    if (i === tts.until){ tts.until = null; stopTTS(); nudge("That was the part."); return; }
     tts.timer = setTimeout(() => {
       if (myGen !== tts.gen || !tts.on || tts.paused) return;
       if (card()) holdForRecall(card(), i + 1); else speakPar(i + 1, 0);
@@ -1924,6 +2054,13 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
     lost = [o.split() for o in memory["lost"]]
     drift = [o.split() for o in memory.get("drift", [])]
     know = _words_to_know(prose_words, gloss, memory, model)
+    plain = {"coef": COEF, "intercept": INTERCEPT}       # an average reader, to see what the reader's own model changes
+    usual = sorted(hardness(w, plain) for w in prose_words if len(w) > 2) or [0.6, 0.75]
+    cut_usual = usual[int((1 - d) * (len(usual) - 1))]
+    listed = lambda h: set(re.findall(r"<div><b>([^<]+)</b>", h))  # noqa: E731
+    a, b = listed(know), listed(_words_to_know(prose_words, gloss, memory, plain))
+    swapped = max(len(a - b), len(b - a))
+    spaces, moved, tapped, earlier = 0, 0, set(), 0
 
     widx = 0
     body = []
@@ -1945,17 +2082,23 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
         # FIGURES: a plot is the point of a stats chapter. Rendered as a block,
         # never word-spanned (there are no words to track inside a picture) and
         # never read aloud; the caption stays trackable prose.
-        m_img = re.match(r"^!\[([^\]]*)\]\(([^)]+)\)\s*$", par.strip())
+        m_img = re.match(r"^!\[([^\]]*)\]\(([^)]+)\)(?:\{w=(\d+)\})?\s*(?:\n(.+))?$", par.strip(), re.S)
         if m_img:
-            alt, src = m_img.group(1), m_img.group(2)
-            cap = ""
-            if alt and alt.lower() not in ("figure", "image", "plot"):
+            alt, src, given, said = m_img.groups()
+            size, cap = picture_size(os.path.join(os.path.dirname(text_path), src)), ""
+            wide = min(int(given) if given else size[0] if size else FIG_MAX, FIG_MAX)
+            # The author's caption, or a description that is one ("Figure 3.1: ..."). Any other
+            # description was written for screen readers and stays where they find it.
+            said = said or (alt if re.match(r"(?:fig(?:ure|\.)|table|plot|chart)\s*\d", alt, re.I) else "")
+            if said:
                 cap_words = []
-                for w in alt.split():
+                for w in re.sub(r"[*`]", "", said).split():
                     cap_words.append(f'<span data-w="{widx}">{html.escape(w)}</span>')
                     widx += 1
                 cap = "<figcaption>" + " ".join(cap_words) + "</figcaption>"
-            body.append(f'<figure class="fig"><img src="{html.escape(src)}" '
+            tall = f' height="{round(wide * size[1] / size[0])}"' if size else ""       # room is kept while it loads
+            plate = ' class="plate"' if see_through(os.path.join(os.path.dirname(text_path), src)) else ""
+            body.append(f'<figure class="fig" style="--w:{wide}px"><img{plate} src="{html.escape(src)}" width="{wide}"{tall} '
                         f'alt="{html.escape(alt)}">{cap}</figure>')
             continue
 
@@ -1967,7 +2110,7 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
             tag = {1: "h2", 2: "h2", 3: "h3"}[heading]
             par = par[m.end():]
 
-        words_html, lined, heavy, hards = [], set(), set(), []
+        words_html, lined, heavy, heavy_usual, hards = [], set(), set(), set(), []
         first_sentence = True          # skim mode leans on topic sentences
         par = re.sub(r"(?<!\*)\*(?!\*)\s*$", "", par)      # dangling emphasis markers
         # lift \(...\) and \[...\] out before the whitespace split, so an
@@ -2018,9 +2161,10 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
                 h = hardness(w, model); hards.append(h)
                 known = gloss.get(_words.clean(w), {}).get("base") in memory["known"]
                 if h >= cut_hard and not known: heavy.add(len(words_html))
+                if hardness(w, plain) >= cut_usual and not known: heavy_usual.add(len(words_html))
             base = gloss.get(_words.clean(w), {}).get("base")
             if not heading and base in memory["active"] and base not in lined:
-                cls.append("tricky"); lined.add(base)       # asked about before: once a paragraph
+                cls.append("tricky"); lined.add(base); tapped.add(base)      # asked about before: once a paragraph
             words_html.append(
                 f'<span data-w="{widx}"' + (f' class="{" ".join(cls)}"' if cls else "")
                 + f'>{html.escape(w)}</span>')
@@ -2033,13 +2177,18 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
             body.append(know); know = ""             # just before the first paragraph
         first = [re.sub(r"\s+", " ", w) for w in re.sub(r"[*`]", "", par).split()]
         if not heading and any(len(o) >= 4 and first[:len(o)] == o for o in lost):
+            earlier += 1
             body.append("<div class='again'>This part slipped away last time. Go slowly, or let the "
                         "voice read it to you.</div>")
         elif not heading and any(len(o) >= 4 and first[:len(o)] == o for o in drift):
+            earlier += 1
             body.append("<div class='again'>Your eyes wandered off around here last time. "
                         "It may be worth a second look.</div>")
         if not heading:
-            words_html = _steps(words_html, heavy)
+            mine, usual_way = _steps(words_html, heavy), _steps(words_html, heavy_usual)
+            at = [{i for i, s in enumerate(w) if s.startswith("<span class='step'")} for w in (mine, usual_way)]
+            spaces, moved = spaces + len(at[0]), moved + max(len(at[0] - at[1]), len(at[1] - at[0]))
+            words_html = mine
         h = f" data-h='{sum(hards) / len(hards):.3f}'" if hards else ""      # how hard the words are
         body.append(f"<{tag}{h}>" + speak + " ".join(words_html) + f"</{tag}>")
     os.makedirs(out_dir, exist_ok=True)
@@ -2081,8 +2230,10 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
                  "<dt><kbd>N</kbd></dt><dd>Open your notes</dd>"
                  "<dt><kbd>T</kbd></dt><dd>Change text size, spacing or voice</dd>"
                  "<dt><kbd>F</kbd></dt><dd>Spotlight one paragraph. <kbd>Esc</kbd> turns it off</dd>"
+                 "<dt>Dotted line</dt><dd>That part may have slipped past you. Tap the line to see why</dd>"
                  "<dt>Questions and rewards</dt><dd>Both are your choice. Turn them on or off under Aa</dd></dl>"
-                 f"<p>{_state_line(model)}</p><button class='ctl' id='helpclose'>Close</button></dialog>"
+                 f"{_from_you(model, prefs, wpm, len(tapped), earlier, spaces, moved, swapped)}"
+                 "<button class='ctl' id='helpclose'>Close</button></dialog>"
                  "<div id='rail'></div><div id='left'></div><div id='beads' role='img'></div>"
                  f"<div id='text'>{''.join(body)}{nav}<div id='end'><button>I\u2019ve finished reading</button></div></div>"
                  "<div id='notes'><button id='noteclose' title='close'>&times;</button>"

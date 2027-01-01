@@ -33,6 +33,9 @@ button { font:600 .92em var(--ui); min-height:48px; padding:.5em 1.2em; border-r
 button.main { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
 button.quiet { border-color:transparent; color:var(--ink-muted); font-weight:500; }
 .speed button { min-height:44px; font-size:.82em; }
+.pick { display:flex; justify-content:center; gap:10px; margin-top:20px; }
+.pick button { min-width:10.5em; padding:.5em 1em; line-height:1.3; } .pick small { display:block; font-weight:500; font-size:.8em; color:var(--ink-muted); }
+.pick button[aria-pressed=true] { border-color:var(--accent); background:var(--accent-soft); color:var(--on-accent-soft); } .pick button[aria-pressed=true] small { color:inherit; }
 button:disabled { opacity:.35; cursor:default; }
 button:focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
 kbd { font:500 .78em var(--ui); margin-left:.6em; }
@@ -96,12 +99,17 @@ window.stage = {
       s.append(slow, dots, fast); m.append(s);
     }
     if (c.after) m.append(make("p", "", c.after));
+    if (c.pick){
+      const s = make("div", "pick"); s.setAttribute("role", "group"); s.setAttribute("aria-label", "How long");
+      for (const [key, name, time, on] of c.pick){ const b = press(key, name); b.setAttribute("aria-pressed", on); b.append(make("small", "", time)); s.append(b); }
+      m.append(s);
+    }
     const row = make("div", "keys"); for (const b of c.buttons || []) row.append(press(...b));
     if (row.children.length) m.append(row);
     m.classList.add("on");
   }
 };
-const KEYS = {" ": "go", Enter: "enter", Escape: "stop", ArrowLeft: "slower", "-": "slower", ArrowRight: "faster", "+": "faster", "=": "faster"};
+const KEYS = {" ": "go", Enter: "enter", Escape: "stop", ArrowLeft: "slower", "-": "slower", ArrowRight: "faster", "+": "faster", "=": "faster", ArrowUp: "other", ArrowDown: "other"};
 addEventListener("keydown", (e) => {
   if (!KEYS[e.key] || e.repeat || (e.target.tagName === "BUTTON" && (e.key === " " || e.key === "Enter"))) return;
   e.preventDefault(); S.keys.push(KEYS[e.key]);

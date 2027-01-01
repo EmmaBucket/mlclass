@@ -84,6 +84,11 @@ def fit_plain(norm_xy, screen_xy):
 # sinks a little with every line, so the nod looks like the best clue of all; while reading
 # it does not. On the first real reading it made up and down 226 px off instead of 89.
 EYES = ("iris_side", "iris_drop", "lid_gap", "head_turn")
+HEIGHT = ("iris_drop", "lid_gap")       # up and down: only what has a reason to know it. The head turns a little
+#   while the dot goes down, a different way every time, and that taught the height nonsense: on the three
+#   real calibrations so far, a line kept out of the learning was 194, 103 and 80 px off with all four
+#   numbers, and 149, 52 and 72 px with these two.
+AXES = {"across": EYES, "down": HEIGHT}
 USED = sorted({*EYES, "head_nod", "norm_x", "norm_y"})       # what is kept, to test better methods on later
 FOLLOWED = 0.8                       # how alike eye and dot must move for a line to count
 ACROSS_MS, DOWN_MS = 250, 900        # reading jumps across often, but stays on a line for seconds
@@ -135,8 +140,9 @@ def _late(t, F, x, line):
 
 def fit_follow(t, F, x, y, line, check):
     """t: ms, F: {name: values}, x/y: where the dot was, line: which line it was on.
-    check: [(x, y, F)] still dots elsewhere. They choose nothing and teach nothing until the
-    error has been measured on them, so that error is what reading will really get."""
+    check: [(x, y, F)] still dots elsewhere. In the end they teach as well. The error is measured
+    with each of them in turn kept out: learned from the lines and the other dots, tried on the
+    one it has never seen. So it is honest, and it is about the mapping that reading really gets."""
     t, x, y, line = (np.asarray(v, float) for v in (t, x, y, line))
     F = {k: np.asarray(F[k], float) for k in USED}
     seen = np.all([np.isfinite(v) for v in F.values()], axis=0)      # a frame with an eye missing teaches nothing
@@ -146,18 +152,21 @@ def fit_follow(t, F, x, y, line, check):
         if np.all(np.diff(line) >= 0) else x
     out = {"kind": "follow", "late": late}
     for axis, target in (("across", x), ("down", y)):
-        out[axis] = {"use": list(EYES), **_learn(_columns(F, EYES), target)}
-    miss = []
-    for cx, cy, C in check:
-        miss.append([abs(np.median(_predict(out[a], _columns(C, out[a]["use"]))) - v) for a, v in (("across", cx), ("down", cy))])
-    out["px"] = {"across": round(float(np.mean([m[0] for m in miss]))), "down": round(float(np.mean([m[1] for m in miss])))} if miss else None
-    # measured; now the check dots may teach as well
-    if miss:
-        n = np.concatenate([[len(C["iris_side"])] for _, _, C in check])
+        out[axis] = {"use": list(AXES[axis]), **_learn(_columns(F, AXES[axis]), target)}
+
+    def taught(dots, a, target, k):
+        """Learned from the lines and these dots."""
+        return _learn(np.vstack([_columns(F, AXES[a])] + [_columns(C, AXES[a]) for _, _, C in dots]),
+                      np.concatenate([target] + [np.full(len(c[2]["iris_side"]), float(c[k])) for c in dots]))
+    out["px"] = None
+    if check:
+        off = {}
         for a, target, k in (("across", x, 0), ("down", y, 1)):
-            X = np.vstack([_columns(F, out[a]["use"])] + [_columns(C, out[a]["use"]) for _, _, C in check])
-            out[a].update(_learn(X, np.concatenate([target, np.repeat([c[k] for c in check], n)])))
-    return out, (float(np.hypot(*out["px"].values())) if miss else None)
+            off[a] = [abs(np.median(_predict(taught(check[:i] + check[i + 1:], a, target, k), _columns(c[2], AXES[a]))) - c[k])
+                      for i, c in enumerate(check)]
+            out[a].update(taught(check, a, target, k))
+        out["px"] = {a: round(float(np.mean(v))) for a, v in off.items()}
+    return out, (float(np.hypot(*out["px"].values())) if check else None)
 
 
 def shift(mapping, check):

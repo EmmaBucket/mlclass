@@ -123,29 +123,30 @@ In a simulation with pretend readers, learning the *pattern* (word length and ra
 
 ### It learns your eyes from a dot you follow
 
-Before reading with the camera on, a dot winds down the page along six lines, and you follow it with your eyes (about a minute). You set its speed while watching it, and the app remembers your choice. It replaces nine dots that stood still. How it works, and why:
+Before reading with the camera on, a dot winds down the page along six lines, and you follow it with your eyes (about a minute). You set its speed while watching it, and choose between the full version and a short one (four lines, about 45 seconds on a large monitor at the usual speed, 35 a step faster). The app remembers both. It replaces nine dots that stood still. How it works, and why:
 
 - **It glides.** The browser draws the dot as often as your screen can (60 to 144 times a second), while the camera is read separately and each picture is matched to where the dot was at that moment. In the first version one loop did both, so the dot could only move when the camera had a picture ready: 24 jumps a second of about 5 mm each on a large monitor, which the eyes see as a stutter. Now a step is under 1 mm.
 - **It goes to and fro, and only as wide as the text.** There is no jump back to the left, and on a wide monitor you never have to follow it into the far corners. Because it moves both ways, the delay between eye and camera shows too, and is taken out.
 - **Hundreds of measurements instead of nine.** One glance away used to spoil a ninth of everything. Now the app sees whether your eyes moved the way the dot did, and shows only the missed lines again, slower.
-- **Up and down is measured against the corners of the eye, not the eyelids.** The upper lid travels down with the eye, so the two movements cancelled each other out. In one real session left and right was nearly perfect (r = −.99) while the top and the middle of the screen looked the same.
-- **An honest error.** Six still dots the app has not learned from measure how far off it is. The old number came from the same nine dots it was fitted to.
+- **Up and down uses only what has a reason to know it:** how high the iris sits between the corners of the eye, and how far the lids are open. The turn of the head helps for left and right, but it drifts a different way every time the dot goes down. With it, a line kept out of the learning was 194, 103 and 80 px off in the three real calibrations so far. Without it: 149, 52 and 72 px.
+- **The iris is measured against the corners of the eye, not the eyelids.** The upper lid travels down with the eye, so the two movements cancelled each other out. In one real session left and right was nearly perfect (r = −.99) while the top and the middle of the screen looked the same.
+- **An honest error.** Six still dots (four in the short version) measure how far off it is. Each is judged by what was learned from everything except that dot. The old number came from the same nine dots it was fitted to.
 - **A result in words**: "left and right about a word off, up and down about 3 lines off", what the app can do with that, and what would help (light, distance, a turned head), each only if it was measured.
-- **Next time on the same screen: a 20-second check** that moves the earlier result to today's seat.
+- **Next time on the same screen: a quick check of 15 to 20 seconds** that moves the earlier result to today's seat.
 
-**On real eyes, twice so far** (one reader, glasses, a 27-inch class monitor, both with the earlier, stuttering dot). Worked out again with today's method, the app was 107 px off across and 47 px up and down the first time, and 139 and 119 px the second time, on dots it had not seen. That is one to one and a half words, and one to two and a half lines. Which measurements to use was settled with the first recording in hand, so the second is the fairer test. During 17 minutes of reading without the voice, the measured height went down with the reader on all 20 longer stretches where the page stood still (average r = .80), and the eyes were placed inside the text column 85% of the time. The way the head is turned matters there: without it, 58%. The nod of the head is not used: it follows the dot, but it does not follow reading. The gliding dot has not been tested on real eyes yet.
+**On real eyes, three times so far** (one reader, glasses, a 27-inch class monitor; the third with the gliding dot). Worked out again with today's method, the app was 96, 139 and 87 px off across, and 99, 72 and 86 px up and down, on dots it had not seen: about one to one and a half words, and one and a half to two lines. The measurements were chosen with these three recordings in hand, so the next one is the fair test. In the two longer readings (28 minutes in all) the measured height went down with the reader on 37 of the 38 longer stretches where the page stood still (average r = .62 and .68). The nod of the head is not used: it follows the dot, but it does not follow reading. Leaving out a third to half of the lines of these recordings changed little (on average 83 px up and down with all of them, 84 with four). The short version itself has not been tried on real eyes yet.
 
-**On pretend readers**, 48 per row, with a face model whose landmarks wander more and more. Typical miss up and down, in pixels on a laptop (a line of text is about 50):
+**On pretend readers**, 40 to 48 per number, with a face model whose landmarks wander more and more. Typical miss up and down, in pixels on a laptop (a line of text is about 50):
 
-| How shaky the picture is | Nine dots, really | Moving dot, really | Moving dot, what it reports |
-|---|---|---|---|
-| steady | 35 | 31 | 30 |
-| a little | 87 | 53 | 70 |
-| more | 166 | 91 | 117 |
-| a lot | 270 | 148 | 192 |
-| very | 294 | 185 | 232 |
+| How shaky the picture is | Nine dots, really | Full, really | Full, what it reports | Short, really |
+|---|---|---|---|---|
+| steady | 35 | 31 | 28 | 27 |
+| a little | 87 | 54 | 57 | 59 |
+| more | 166 | 90 | 101 | 95 |
+| a lot | 270 | 142 | 177 | 161 |
+| very | 294 | 184 | 214 | 201 |
 
-On a large monitor the picture is the same (43 to 310 px with nine dots, 29 to 194 px with the moving one). So it is better at every level, but on a shaky picture still lines off, and it says so. The nine dots flattered themselves: with a very shaky picture they reported 165 px for both directions together, while up and down alone was really 294.
+On a large monitor the picture is the same (43 to 310 px with nine dots, 25 to 182 px with the moving one). So it is better at every level, but on a shaky picture still lines off, and it says so. The nine dots flattered themselves: with a very shaky picture they reported 165 px for both directions together, while up and down alone was really 294.
 
 One idea did not work: repairing the line afterwards from the order of reading. On pretend readers with a steady picture it found the right line 99% of the time. On the one real session where the truth is known, real eyes did no better (40% right) than eyes taken from another moment (40 to 45%), so it is not in the app.
 
@@ -164,8 +165,9 @@ Tested on one real session (one reader, bright room, glasses, dots off by 265 px
 
 What the page does with it:
 
-- a paragraph the voice read while your eyes were elsewhere, or that you scrolled past, gets a dotted line in the margin;
-- before the chapter ends, those parts are offered once more ("These parts may have slipped past you");
+- a paragraph the voice read while your eyes were elsewhere, or that you scrolled past, gets a dotted line in the margin. Tap the line to see why;
+- before the chapter ends, those parts are offered once more. Each says why it is there ("It got about 2 seconds of your time. At your pace it takes about 20 seconds"), what it says (the sentence that carries most of the words this text keeps coming back to, in the author's own words), and can be read to you on its own. This is worked out on your computer: nothing is sent anywhere, and nothing is made up;
+- changing the mode, the text size or a panel keeps the line you are reading where it was. Before, switching from Comfort to Focus moved one reader 17 paragraphs ahead, and the app then called those "missed";
 - the next time you open the text, a note sits above the parts where your eyes wandered off.
 
 ### Every word looks the same
@@ -178,6 +180,14 @@ Both are off until you switch them on, on the home page or under **Aa**. With bo
 
 - **Ask me how it's going**: after each part of about 300 words, one line at the bottom of the window asks "Easy, okay or hard?". The voice keeps going and the line leaves by itself. Now and then a "say it back" card asks for the gist.
 - **Reward my progress**: a dot fills in for each part you really read, and a treat you picked waits at the goal you set. Rushing past text doesn't count. Nothing is ever taken away, there are no streaks, and the camera has no say in it. The parts start short and grow a little with every goal you reach.
+
+### Pictures stay as their author made them
+
+A picture keeps the width it had on the original page, in every mode, text size and theme. Portraits, icons and covers of other articles are left out: one blog post had 25 of those and not a single figure of its own.
+
+### What the page took from your reading
+
+Press **?** on the page for a list of what came from you, and what each thing changed in this text: your layout, your pace, the words you tapped, the parts that slipped away last time. The word model is compared with an average reader's on the same text, so "learned from you" never sounds like more than it did. On all 17 texts tried so far it changed nothing: longer and rarer words are harder for everyone, in the same order. What does change the page is what you set, what you tap, and how fast you read.
 
 ### Comfort learns what suits you
 

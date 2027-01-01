@@ -9,3 +9,4 @@ webdriver-manager==4.0.2
 pyobjc-framework-Quartz==12.1
 pyobjc-core==12.1
 openpyxl==3.1.5
+pillow==11.3.0

@@ -7,12 +7,15 @@ was followed: a line that was not followed is simply shown again. Then six still
 places the moving one never stopped, measure how far off the result is. They are kept out
 of the learning until that number is known, so it is an honest one.
 
+There is a short version, with four lines and four still dots. The reader picks it on the
+first screen.
+
 The browser draws the dot (dots.html), as often as the screen can show it. The camera is
 read here, at its own pace, and each picture is matched to where the dot was at that moment.
 While one loop did both, the dot could only move when the camera had a picture ready: 24
 small jumps a second, which readers saw as a stutter and could not follow.
 
-Someone who did this before on the same screen only gets the six still dots, to move
+Someone who did this before on the same screen only gets the still dots, to move
 the earlier result to today's seat.
 
 The camera pictures are not kept. The numbers taken from them are (iris position, lid
@@ -20,6 +23,7 @@ opening, head direction), so that a better method can later be tested on real ey
 """
 import base64
 import html
+import json
 import math
 import os
 import time
@@ -32,12 +36,13 @@ from selenium.common.exceptions import WebDriverException
 from recorder import calibrate, features
 from recorder.theme import TOKENS
 
-LINES = 6
+LENGTHS = {"full": 6, "short": 4}   # lines to follow; the reader picks, and it is remembered
 SPEEDS = (30, 42, 55, 72, 95)   # mm of screen per second; the reader picks one, and it is remembered
 USUAL = 2
 SPAN_MM = 300                   # the lines are at least this wide (if the screen is), and wider for a wide text
 TOP, BOTTOM, EDGE = .09, .91, .08
-CHECKS = ((.25, .20), (.80, .30), (.50, .47), (.14, .63), (.86, .72), (.44, .84))     # share of the lines, of the height
+CHECKS = {"full": ((.25, .20), (.80, .30), (.50, .47), (.14, .63), (.86, .72), (.44, .84)),      # share of the lines, of the height
+          "short": ((.25, .22), (.80, .45), (.14, .56), (.60, .80))}
 SETTLE_S, HOLD_S = .35, .85     # the eyes land a little after the dot does
 GOOD = 150                      # px, both directions together; and within two lines. Only this may teach the word model
 ROUGH = (2.5, 4.5)              # up to this many words and lines off, it still shows which part is being read
@@ -249,10 +254,15 @@ def watch(stage, eyes, path):
     return [(t, f, *path.at(t)) for t, f in rows]
 
 
-def still(path, box, h, speed):
-    """Adds the six still dots to a path. Returns [(x, y, from ms, to ms)]."""
+def heights(length, h):
+    """How high the lines are, in px."""
+    return np.linspace(TOP, BOTTOM, LENGTHS[length]) * h
+
+
+def still(path, box, h, speed, length):
+    """Adds the still dots to a path. Returns [(x, y, from ms, to ms)]."""
     out, (x0, x1) = [], box
-    for fx, fy in CHECKS:
+    for fx, fy in CHECKS[length]:
         x, y = x0 + fx * (x1 - x0), fy * h
         path.glide(x, y, max(1.0, math.hypot(x - path.x[-1], y - path.y[-1]) / (1.5 * speed)))
         path.rest(SETTLE_S)
@@ -291,7 +301,7 @@ def reasons(eyes, lines, alike, px, glasses):
         turn, x = (np.concatenate(v) for v in ([v["F"]["head_turn"] for v in got], [v["x"] for v in got]))
         if abs(np.corrcoef(turn, x)[0, 1]) > .7 and np.ptp(np.percentile(turn, [5, 95])) > .08:
             say.append("Your head turned along with the dot. Keep it still and move only your eyes.")
-    if sum(a >= calibrate.FOLLOWED for a in alike) < LINES - 1:
+    if sum(a >= calibrate.FOLLOWED for a in alike) < len(alike) - 1:
         say.append("On some lines your eyes were not with the dot. Keep looking at the small point in its middle.")
     if px and not say:
         if px["down"] > px["across"]:
@@ -335,13 +345,20 @@ def span(w, mm, text_px=0):
 
 def in_time(ms):
     s = ms / 1000
-    return f"about {round(s / 10) * 10} seconds" if s < 55 else "about a minute" if s < 78 else "about a minute and a half" if s < 105 else "about two minutes"
+    return f"about {round(s / 5) * 5} seconds" if s < 55 else "about a minute" if s < 78 else "about a minute and a half" if s < 105 else "about two minutes"
 
 
-def start(stage, box, mm_px, step, moved):
+def start(stage, box, mm_px, step, length, moved):
     """The first screen. The dot already runs up and down the first line, so the reader can
-    set its speed by looking at it. Returns the speed step and where the dot was."""
+    set its speed by looking at it, and pick the short version or the full one.
+    Returns the speed step, the length and where the dot was."""
     y, loop, t0 = TOP * stage.h, None, None
+
+    def lasts(length, speed):
+        whole = Path(box[0], y)
+        whole.river(list(heights(length, stage.h)), *box, speed)
+        still(whole, box, stage.h, speed, length)
+        return in_time(whole.ms)
     while True:
         speed = SPEEDS[step] * mm_px
         new = Path(box[0], y)
@@ -349,26 +366,63 @@ def start(stage, box, mm_px, step, moved):
         new.river([y], *box, speed)                       # and back
         since = 0.0 if loop is None else ((time.monotonic() * 1000 - t0) % loop.ms) / loop.ms * new.ms       # carry on from the same spot
         loop, t0 = new, stage.play(new, loop=True, since=since)
-        whole = Path(box[0], y)
-        whole.river(list(np.linspace(TOP, BOTTOM, LINES) * stage.h), *box, speed)
-        still(whole, box, stage.h, speed)
+        many = {6: "six", 4: "four"}[LENGTHS[length]]
         stage.card(title="Follow the dot with your eyes",
-                   lines=[["You\u2019re sitting differently from last time, so once the longer way." if moved else
-                           "It winds down the page in six slow lines, then six dots stand still.", False],
+                   lines=[["You\u2019re sitting differently from last time, so the dot moves once more." if moved else
+                           f"It winds down the page in {many} slow lines, then {many} dots stand still.", False],
                           ["Keep your head still and move only your eyes. Blinking is fine.", False]],
-                   speed=[step, len(SPEEDS)], after=f"This is how fast it will go. {in_time(whole.ms).capitalize()} in all.",
+                   speed=[step, len(SPEEDS)], after="This is how fast it will go.",
+                   pick=[["short", "Short", lasts("short", speed), length == "short"],
+                         ["full", "Full", lasts("full", speed), length == "full"]],
                    buttons=[["go", "Start", "Space", "main"], ["stop", "Stop", "Esc", "quiet"]])
-        asked = stage.wait("go", "slower", "faster")
+        asked = stage.wait("go", "slower", "faster", "short", "full", "other")
         if asked == "go":
-            return step, stage.hold()
-        step = min(len(SPEEDS) - 1, max(0, step + (1 if asked == "faster" else -1)))
+            return step, length, stage.hold()
+        if asked in LENGTHS or asked == "other":
+            length = asked if asked in LENGTHS else "full" if length == "short" else "short"
+        else:
+            step = min(len(SPEEDS) - 1, max(0, step + (1 if asked == "faster" else -1)))
 
 
-def measure(stage, eyes, box, mm_px, step, moved=False):
+def learn(lines, alike, checks):
+    """From the followed lines to (mapping, error), or (None, None) if too few were followed."""
+    n, keep = len(lines), [k for k, a in enumerate(alike) if lines[k] and a >= calibrate.FOLLOWED]
+    if len(keep) < min(4, n - 1) or min(keep) > n // 4 or max(keep) < n - 1 - n // 4 or len(checks) < (4 if n > 4 else 3):
+        return None, None                                 # top, bottom and most between are needed
+    join = lambda key: np.concatenate([lines[k][key] for k in keep])  # noqa: E731
+    F = {c: np.concatenate([lines[k]["F"][c] for k in keep]) for c in calibrate.USED}
+    mapping, err = calibrate.fit_follow(join("t"), F, join("x"), join("y"),
+                                        np.concatenate([[k] * len(lines[k]["t"]) for k in keep]), [c[:3] for c in checks])
+    mapping["dot"] = "river"
+    return mapping, err
+
+
+def again(raw):
+    """An earlier calibration, learned once more from its saved numbers, so that a better way
+    of learning does not cost the reader another round of dots."""
+    def full(v):
+        return {"t": np.array(v["t"], float), "x": np.array(v["x"], float), "y": np.full(len(v["t"]), float(v["y"])),
+                "F": {k: np.array(v[k], float) for k in calibrate.USED}}
+    lines = [v and full(v) for v in raw.get("lines") or []]
+    if not lines:
+        return None
+    alike = [calibrate.followed(v["F"]["iris_side"], v["x"]) if v else 0.0 for v in lines]
+    return learn(lines, alike, [(float(np.median(v["x"])), v["y"], full(v)["F"]) for v in raw["checks"]])[0]
+
+
+def up_to_date(conn, sid, mapping):
+    """The mapping of an earlier session, as today's method would have learned it."""
+    if all(mapping[a]["use"] == list(use) for a, use in calibrate.AXES.items()):
+        return mapping
+    row = conn.execute("SELECT value FROM events WHERE session_id = ? AND kind = 'eyes_raw'", (sid,)).fetchone()
+    return (row and again(json.loads(row[0]))) or None
+
+
+def measure(stage, eyes, box, mm_px, step, length, moved=False):
     """The moving dot and the check. Returns a result; its mapping is None if too little was followed."""
-    step, at = start(stage, box, mm_px, step, moved)
-    speed, ys = SPEEDS[step] * mm_px, np.linspace(TOP, BOTTOM, LINES) * stage.h
-    lines, alike, todo = [None] * LINES, [0.0] * LINES, list(range(LINES))
+    step, length, at = start(stage, box, mm_px, step, length, moved)
+    speed, ys, n = SPEEDS[step] * mm_px, heights(length, stage.h), LENGTHS[length]
+    lines, alike, todo = [None] * n, [0.0] * n, list(range(n))
     for go in range(3):
         path, slower = Path(*at), 1 / (1 + .3 * go)       # a missed line comes back slower
         path.glide(box[0], ys[todo[0]], 2.0 if go else max(1.2, abs(at[0] - box[0]) / (1.5 * speed)))
@@ -388,34 +442,27 @@ def measure(stage, eyes, box, mm_px, step, moved=False):
             r = calibrate.followed(got["F"]["iris_side"], got["x"]) if got else 0.0
             if lines[k] is None or r > alike[k]:
                 lines[k], alike[k] = got, r
-        at, todo = (path.x[-1], path.y[-1]), [k for k in range(LINES) if alike[k] < calibrate.FOLLOWED]
-        if not todo or len(todo) == LINES:                # all good, or it is not about attention
+        at, todo = (path.x[-1], path.y[-1]), [k for k in range(n) if alike[k] < calibrate.FOLLOWED]
+        if not todo or len(todo) == n:                    # all good, or it is not about attention
             break
     stage.track()
     path = Path(*at)
-    dots = still(path, box, stage.h, speed)
+    dots = still(path, box, stage.h, speed, length)
     checks = looked(watch(stage, eyes, path), dots)
     ox, oy = stage.off                                    # from the window to the screen, where the reading is measured
     for v in [v for v in lines if v] + [c[3] for c in checks]:
         v["x"], v["y"] = v["x"] + ox, v["y"] + oy
     checks = [(x + ox, y + oy, F, v) for x, y, F, v in checks]
-    keep = [k for k in range(LINES) if alike[k] >= calibrate.FOLLOWED]
-    mapping = err = None
-    if len(keep) >= 4 and min(keep) < 2 and max(keep) >= LINES - 2 and len(checks) >= 4:       # top, bottom and most between
-        join = lambda key: np.concatenate([lines[k][key] for k in keep])  # noqa: E731
-        F = {c: np.concatenate([lines[k]["F"][c] for k in keep]) for c in calibrate.USED}
-        mapping, err = calibrate.fit_follow(join("t"), F, join("x"), join("y"),
-                                            np.concatenate([[k] * len(lines[k]["t"]) for k in keep]), [c[:3] for c in checks])
-        mapping["dot"] = "river"
+    mapping, err = learn(lines, alike, checks)
     return {"mapping": mapping, "err": err, "px": mapping and mapping["px"], "lines": lines, "checks": checks,
-            "alike": [round(a, 2) for a in alike], "how": "six lines", "step": step, "speed": SPEEDS[step]}
+            "alike": [round(a, 2) for a in alike], "how": f"{n} lines", "step": step, "speed": SPEEDS[step], "length": length}
 
 
-def check_only(stage, eyes, box, mm_px, step, earlier):
+def check_only(stage, eyes, box, mm_px, step, length, earlier):
     speed = SPEEDS[step] * mm_px
     path = Path((box[0] + box[1]) / 2, TOP * stage.h)
     path.rest(.3)
-    dots = still(path, box, stage.h, speed)
+    dots = still(path, box, stage.h, speed, length)
     wait = Path(path.x[0], path.y[0])
     wait.rest(1)
     stage.play(wait, loop=True)
@@ -424,13 +471,13 @@ def check_only(stage, eyes, box, mm_px, step, earlier):
     stage.wait("go")
     stage.hide()
     checks = looked(watch(stage, eyes, path), dots)
-    if len(checks) < 4:
+    if len(checks) < len(dots) - (2 if len(dots) > 4 else 1):
         return None
     ox, oy = stage.off
     checks = [(x + ox, y + oy, F, {**v, "x": v["x"] + ox, "y": v["y"] + oy}) for x, y, F, v in checks]
     mapping, err = calibrate.shift(earlier, [c[:3] for c in checks])
     return {"mapping": mapping, "err": err, "px": mapping["px"], "lines": [], "checks": checks, "alike": [], "how": "quick check",
-            "step": step, "speed": SPEEDS[step]}
+            "step": step, "speed": SPEEDS[step], "length": length}
 
 
 def numbers(done):
@@ -439,7 +486,7 @@ def numbers(done):
         return {"t": [int(t - v["t"][0]) for t in v["t"]], "x": v["x"].round().tolist(), "y": float(v["y"][0]),
                 **{k: np.round(a, 5).tolist() for k, a in v["F"].items()}}
     return {"lines": [v and short(v) for v in done["lines"]], "checks": [short(c[3]) for c in done["checks"]],
-            **{k: done[k] for k in ("speed", "drawn", "stood") if k in done}}
+            **{k: done[k] for k in ("speed", "length", "drawn", "stood") if k in done}}
 
 
 def show_result(stage, done):
@@ -457,38 +504,40 @@ def show_result(stage, done):
         "poor": [["go", "Try again", "Space", "main"], ["enter", "Carry on", "Return", ""]]}[level])
 
 
-def run(cap, mesh, browser, theme="light", earlier=None, line_px=46, text_px=0, glasses=False, w_mm=None, screen_w=None, step=USUAL):
+def run(cap, mesh, browser, theme="light", earlier=None, line_px=46, text_px=0, glasses=False, w_mm=None, screen_w=None,
+        step=USUAL, length="full"):
     """None = stopped with Esc. Otherwise the best result: {mapping, err, px, why, step, ...};
     its mapping is None if the eyes could not be read and the reader carried on."""
     stage = Stage(browser, theme)
     mm_px = (screen_w or stage.w) / (w_mm or 350)         # px of screen per mm of desk
     box, step, best = span(stage.w, stage.w / mm_px, text_px), min(len(SPEEDS) - 1, max(0, step)), None
+    length = length if length in LENGTHS else "full"
     if earlier and earlier.get("dot") != "river":
         earlier = None                                    # learned from a dot that stuttered: learn it afresh
     try:
         if earlier:
-            best = check_only(stage, Eyes(cap, mesh), box, mm_px, step, earlier)
+            best = check_only(stage, Eyes(cap, mesh), box, mm_px, step, length, earlier)
             said = best and verdict(best, line_px)
             if best and (said["good"] or said["level"] == "rough" and best["err"] < 1.2 * np.hypot(*earlier["px"].values())):
                 return {**best, "why": [], **said}         # about as good as it was: read
             best, earlier = None, "moved"                  # sitting differently: learn it afresh
         while True:
             eyes = Eyes(cap, mesh)
-            done = measure(stage, eyes, box, mm_px, step, moved=earlier == "moved" and best is None)
-            step, said = done["step"], verdict(done, line_px)
+            done = measure(stage, eyes, box, mm_px, step, length, moved=earlier == "moved" and best is None)
+            step, length, said = done["step"], done["length"], verdict(done, line_px)
             done = {**done, **said, "why": [] if said["good"] else reasons(eyes, done["lines"], done["alike"], done["px"], glasses),
                     "drawn": round(float(np.median(eyes.drawn))) if eyes.drawn else None, "stood": eyes.stood}
             if best and said["level"] == "poor":           # the same tip twice helps nobody
                 done["why"] = done["why"][:1] + ["This may be as exact as it gets with this camera and light. Carrying on is fine."]
             print(f"eyes: {done['title']}" + (f" (across {done['px']['across']} px, down {done['px']['down']} px on dots it had not seen; "
-                  f"lines followed {sum(a >= calibrate.FOLLOWED for a in done['alike'])} of {LINES}; "
+                  f"lines followed {sum(a >= calibrate.FOLLOWED for a in done['alike'])} of {len(done['alike'])}; "
                   f"dot drawn {done['drawn']} times a second)" if done["px"] else ""))
             if best is None or (done["err"] or 1e9) < (best["err"] or 1e9):
                 best = done
             show_result(stage, done)
-            again = {"good": (), "rough": ("enter",), "poor": ("go",)}[done["level"]]
-            if stage.wait("go", "enter") not in again:
-                return {**best, "step": step}
+            retry = {"good": (), "rough": ("enter",), "poor": ("go",)}[done["level"]]
+            if stage.wait("go", "enter") not in retry:
+                return {**best, "step": step, "length": length}
     except Stopped:
         return None
     except WebDriverException:                             # the window was closed
