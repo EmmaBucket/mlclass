@@ -14,6 +14,10 @@ there. If it does not exist, we say exactly what to install.
 import os
 import sys
 
+# Selenium, which opens Chrome for us, reports anonymous usage to an outside service once a day.
+# This app promises that nothing leaves the computer, so that is off (selenium.dev: SE_AVOID_STATS).
+os.environ.setdefault("SE_AVOID_STATS", "true")
+
 MLCLASS = "/opt/anaconda3/envs/mlclass/bin/python"
 
 

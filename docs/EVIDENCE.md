@@ -66,6 +66,19 @@ So the training data that fits is the reader's own: their numbers, next to their
 | How exact can a webcam be? | About 1.4° in a controlled lab, close to a lab eye tracker ([Kaduk et al., 2023](https://doi.org/10.3758/s13428-023-02237-8)). That is still more than one line of text | Some | Used to tell which part is being read. Single words come from taps |
 | Can the lines of the text correct the up-and-down error? | Yes, for lab recordings, by lining the gaze up with the text ([Carr et al., 2021](https://doi.org/10.3758/s13428-021-01554-0)) | Some | Tried on one real webcam session: no better than chance. Not used |
 
-## 6. What nobody has shown
+## 6. Skipped parts, and minds that wander
+
+| Question | What was found | Strength | What the app does |
+|---|---|---|---|
+| What sets a daydream off? | 88 people read a text and watched a film, 20 minutes each, and reported 949 moments of zoning out. Over 70% of the *memories* that came up were set off by something in the text or film, but only about 30% of the thoughts about plans or about oneself ([Faber & D'Mello, 2018](https://doi.org/10.1186/s41235-018-0129-0)) | Some | Asks which word it was, because a recording can't know |
+| Do the eyes give it away? | Barely. 16 data sets: more words skipped (*d* = −0.24, 95% CI −0.40 to −0.07) and fewer looks at each word (*d* = 0.90, 0.30 to 1.50), from seven and four data sets. Blinks did not differ (*d* = 0.01, −0.21 to 0.23), although one well-known study of 15 students had found that they did ([Mézière et al., 2025](https://doi.org/10.3758/s13421-025-01797-8)) | Some | Doesn't use blinks. Looks for something coarser: do the eyes go line by line at all? |
+| Does a thought go away if it is planned? | Unfinished goals kept coming up while people read something else. Making a specific plan for them stopped that ([Masicampo & Baumeister, 2011](https://doi.org/10.1037/a0024192)) | Some | "Park it here, and say when it gets its turn" |
+| Does reading it all again help? | In two experiments minds wandered *more* the second time, and comprehension was no better ([Phillips et al., 2016](https://vivo.colorado.edu/display/pubid_151704)) | Some | Offers the skipped part, never the whole text again |
+| Does a mark help to find the place again? | Readers found it in 1.2 to 1.3 seconds with a mark and 2.4 without ([EyeBookmark, 2015](https://hcil.snu.ac.kr/research/eyebookmark)). Nine readers | Weak | "Back to where you were" shows the sentence for five seconds |
+| Which background is easy to read on? | Of ten colours peach, orange and yellow did best, for people with and without dyslexia, 341 in all ([Rello & Bigham, 2017](https://doi.org/10.1145/3132525.3132546)) | Some | The colour of a skipped part is a pale peach. It is there to be seen, not as a treatment |
+
+No study was found that tests what this app does with a skipped part: colouring it. That is a design choice, and it has a switch.
+
+## 7. What nobody has shown
 
 No study here tested this app. Whether it helps someone *understand* more is still an open question, and the honest way to answer it is to have people read with and without it.

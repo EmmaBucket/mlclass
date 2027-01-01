@@ -179,6 +179,16 @@ def drifted_parts(conn, user_id):
     return [k for k, away in latest.items() if k and away]
 
 
+def skipped_parts(conn, user_id):
+    """Opening words of every paragraph that was passed over and not read since, unless on purpose."""
+    latest = {}
+    for value, in conn.execute("""SELECT value FROM events e JOIN sessions s USING(session_id)
+            WHERE s.user_id = ? AND e.kind = 'skip' ORDER BY e.session_id, e.t_ms, e.rowid""", (user_id,)):
+        part = json.loads(value)
+        latest[part["opening"]] = part["did"]
+    return [k for k, did in latest.items() if k and did == "passed"]
+
+
 def for_page(conn, user_id):
     mem = memory(conn, user_id)
     own = dict(conn.execute("SELECT base, meaning FROM word_memory WHERE user_id = ? AND meaning IS NOT NULL",
@@ -186,7 +196,7 @@ def for_page(conn, user_id):
     known = {b for b, in conn.execute("SELECT base FROM word_memory WHERE user_id = ? AND known_at IS NOT NULL",
                                       (user_id,))} - {b for b, m in mem.items() if m["active"]}
     return {"active": {b for b, m in mem.items() if m["active"]}, "known": known, "own": own,
-            "lost": lost_parts(conn, user_id), "drift": drifted_parts(conn, user_id)}
+            "lost": lost_parts(conn, user_id), "drift": drifted_parts(conn, user_id), "skipped": skipped_parts(conn, user_id)}
 
 
 # -------------------------------------------------------------------- pattern

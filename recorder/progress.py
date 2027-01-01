@@ -21,7 +21,7 @@ import webbrowser
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from recorder import db as _db          # noqa: E402  (its connect() migrates the schema)
 from recorder.theme import ICONS, TOKENS  # noqa: E402
-from recorder import adapt                # noqa: E402
+from recorder import adapt, focus         # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(HERE, "reading.db")
@@ -81,7 +81,7 @@ def bar(value, vmax, unit=""):
             f"<span>{value:.0f}{unit}</span></div>")
 
 
-def build(user_id=1):
+def build(user_id=1, look_back=8):        # look_back: older readings whose line rhythm may be worked out now, 1-2 s each
     conn = _db.connect(DB)             # creates/migrates missing tables (e.g. notes)
     name = conn.execute("SELECT display_name FROM users WHERE user_id=?", (user_id,)).fetchone()[0]
     ss = sessions(conn, user_id)
@@ -125,22 +125,18 @@ def build(user_id=1):
         prof_html = ("<tr><td colspan=2><i>No reading-mode switches recorded yet. "
                      "Read an adaptive page and try Comfort / Focus / Skim.</i></td></tr>")
 
-    att = conn.execute("""
-        SELECT COUNT(*) FROM events e JOIN sessions s USING(session_id)
-        WHERE s.user_id = ? AND e.kind = 'attention' AND e.value LIKE 'low%'""",
-        (user_id,)).fetchone()[0]
     rec = conn.execute("""
         SELECT c.answer, c.session_id, c.prompt FROM checks c JOIN sessions s USING(session_id)
         WHERE s.user_id = ? AND c.kind = 'recall' ORDER BY c.check_id DESC LIMIT 8""",
         (user_id,)).fetchall()
-    focus_html = f"<p>Your attention dipped <b>{att}</b> time(s) across your sessions.</p>"
+    went_html, focus_html = focus.section(conn, user_id, look_back), ""
     asked = conn.execute("""
         SELECT substr(e.kind, 5), e.value, COUNT(*) FROM events e JOIN sessions s USING(session_id)
-        WHERE s.user_id = ? AND e.kind IN ('ask_voice', 'ask_drift') GROUP BY 1, 2 ORDER BY 1, 3 DESC""",
+        WHERE s.user_id = ? AND e.kind IN ('ask_voice', 'ask_drift', 'ask_wander') GROUP BY 1, 2 ORDER BY 1, 3 DESC""",
         (user_id,)).fetchall()
     if asked:
-        did = {"voice": "offered to read along", "drift": "asked what the part was about"}
-        focus_html += "<p>When it did, the page " + "; ".join(
+        did = {"voice": "offered to read along", "drift": "asked what the part was about", "wander": "asked if your mind had wandered"}
+        went_html += "<h3>When your eyes left the text</h3><p>The page " + "; ".join(
             f"{did[k]} &rarr; <b>{a}</b> &times;{n}" for k, a, n in asked) + ".</p>"
     if rec:
         focus_html += "<p>What you said back at section breaks (your own rating):</p>" + "".join(
@@ -158,12 +154,12 @@ def build(user_id=1):
         for prof, d in sorted(perf.items(), key=lambda kv: -kv[1]["seconds"]):
             wpm = f"{d['wpm']:.0f}" if d["wpm"] else "-"
             ot = f"{d['on_text_pct']:.0%}" if d["on_text_pct"] is not None else "-"
-            lows = f"{d['lows_per_10min']:.1f}" if d["lows_per_10min"] is not None else "-"
+            lows = f"{d['stops_per_10min']:.1f} per 10 min" if d["stops_per_10min"] is not None else "-"
             rows_p += (f"<tr><td><b>{prof}</b></td><td>{d['seconds']/60:.0f} min</td>"
                        f"<td>{wpm} words/min</td><td>{ot} on text</td>"
-                       f"<td>{lows} attention dips / 10 min</td></tr>")
+                       f"<td>{lows}</td></tr>")
         perf_html = ("<table><tr><th>mode</th><th>time</th><th>coverage</th>"
-                     "<th>gaze on text</th><th>drift</th></tr>" + rows_p + "</table>"
+                     "<th>gaze on text</th><th>eyes left the lines</th></tr>" + rows_p + "</table>"
                      "<p class='caveat'>Careful with this one: you choose the mode, so the "
                      "comparison is not an experiment. If you switch to focus for the hard "
                      "passages, focus will look slower even if it helps. To settle it, read "
@@ -316,6 +312,7 @@ th {{ color:var(--ink-muted); font-weight:500; }}
 .note b {{ display:block; font-weight:500; }} .note span {{ display:block; color:var(--ink-muted); }}
 .note em {{ font-style:normal; color:var(--ink-muted); font-size:14px; }}
 .caveat {{ color:var(--ink-muted); font-size:15px; max-width:68ch; }}
+{focus.CSS}
 details {{ border-top:1px solid var(--line); }} details:last-of-type {{ border-bottom:1px solid var(--line); }}
 summary {{ cursor:pointer; font-size:18px; font-weight:500; padding:16px 0; }}
 details.more, details.more:last-of-type {{ border:0; }} details.more summary {{ font-size:16px; color:var(--accent); }}
@@ -331,6 +328,9 @@ details > :last-child {{ margin-bottom:24px; }}
 
 <h2>What you marked</h2>
 {notes_html}
+
+<h2>Where your focus went</h2>
+{went_html}
 
 <h2>What stuck</h2>
 {focus_html}

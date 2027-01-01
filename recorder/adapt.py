@@ -434,8 +434,9 @@ body { margin:0; background:var(--bg); color:var(--ink);
 #pace { display:flex; align-items:center; }
 #bar button.on:not(#play) { background:var(--accent-soft); color:var(--on-accent-soft); }
 #nextbar { margin-left:8px; }
-@media (max-width:1040px) { #bar .word { display:none; } }
-@media (max-width:700px) { #pace, #modes button:not(.on) { display:none; } }
+@media (max-width:1140px) { #bar .word { display:none; } }
+@media (max-width:900px) { #pace, #modes button:not(.on) { display:none; } }
+@media (max-width:620px) { #bar { padding:9px 8px; gap:4px; } #focusbtn, #helpbtn { display:none !important; } }
 /* the test passage: the same plain page for every reader, so results compare */
 :root[data-test] #bar, :root[data-test] .speak, :root[data-test] #text p.here::before { display:none; }
 #end { text-align:center; margin:56px 0 90px; }
@@ -693,10 +694,41 @@ body.rewards #beads:not(:empty) { display:flex; }
 #goal button { flex:1; min-height:46px; border-radius:12px; border:1.5px solid var(--accent); background:none; color:var(--ink); font:600 16px var(--ui); cursor:pointer; }
 #goal button:first-child { background:var(--accent); color:var(--on-accent); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } .resume { background:var(--accent-soft); } }
-/* parts passed over, or read while the eyes were elsewhere: a mark in the margin only */
-#text .gapmark { position:absolute; left:-24px; top:.2em; bottom:.2em; width:18px; min-height:24px; padding:0; border:0; background:none; cursor:help; }
-#text .gapmark::before { content:""; position:absolute; left:6px; top:.15em; bottom:.15em; border-left:3px dotted var(--ink-muted); opacity:.6; }
-#text .gapmark:hover::before, #text .gapmark:focus-visible::before { border-color:var(--accent); opacity:1; } #text p.here > .gapmark { display:none; }
+/* Parts passed over, or read while the eyes were elsewhere: one calm block behind the whole part.
+   Nothing moves and no word changes. Peach, because warm backgrounds did best of ten colours with 341
+   readers (Rello & Bigham 2017), and because no highlight of the reader's own uses it. */
+.skipband { position:absolute; left:-13px; right:-13px; top:-10px; z-index:-1; pointer-events:none; border-radius:14px; opacity:0;
+            background:var(--skip); border:1.5px dashed color-mix(in srgb, var(--skip-edge) 60%, transparent); transition:opacity .8s ease-out, height .3s; }
+.skipband.on { opacity:1; }
+.skiptag { position:absolute; right:0; top:-23px; height:26px; padding:0 11px; border:1.5px solid var(--skip-edge); border-radius:13px; background:var(--bg); color:var(--skip-ink);
+           font:600 13px/1 var(--ui); letter-spacing:0; word-spacing:0; white-space:pre; cursor:pointer; user-select:none; -webkit-user-select:none; }
+.skiptag::before { content:""; position:absolute; inset:-10px -8px; }            /* easier to hit than it looks */
+.skiptag span { font-weight:500; text-decoration:underline; text-underline-offset:2px; } .skiptag:hover { background:var(--skip); }
+@media (max-width:700px) { .skiptag { top:-17px; height:20px; } }                /* a long heading reaches the edge there */
+.skiptag:focus-visible, #way button:focus-visible, #wander button:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+.wordcard.why { width:min(440px, calc(100vw - 24px)); } .wordcard.why .says { padding-left:12px; border-left:3px solid var(--skip-edge); }
+.wordcard.why .small { font-size:14px; color:var(--ink-muted); } .wordcard.why .row { flex-wrap:wrap; }
+/* there and back: under the bar, over text that has been read already */
+#way { position:fixed; top:66px; transform:translateX(-50%); z-index:12; display:flex; align-items:center; border-radius:22px; background:var(--surface); color:var(--ink);
+       border:1.5px solid var(--skip-edge); box-shadow:0 4px 18px rgba(0,0,0,.18); animation:wayin .35s ease-out; }
+#way button { border:0; background:none; color:inherit; cursor:pointer; min-height:42px; border-radius:22px; } #way .go { padding:0 8px 0 18px; font:600 15px var(--ui); } #way .go:hover { text-decoration:underline; text-underline-offset:3px; }
+#way .also { padding:0 10px; font:500 14px var(--ui); color:var(--ink-muted); } #way .also:hover { color:var(--ink); text-decoration:underline; text-underline-offset:3px; }
+#way .x, #wander .x { width:40px; font:400 20px/1 var(--ui); color:var(--ink-muted); }
+@keyframes wayin { from { opacity:0; } }
+::highlight(here) { background-color:color-mix(in srgb, var(--speak) 34%, transparent); }
+/* the daydream bar: at the bottom, so the text it asks about stays in view */
+#wander { position:fixed; left:50%; bottom:22px; transform:translateX(-50%); z-index:43; width:min(600px, calc(100vw - 32px)); padding:16px 20px 18px; border-radius:18px;
+          background:var(--surface); color:var(--ink); border:1.5px solid var(--accent); box-shadow:0 10px 36px rgba(0,0,0,.28); font:17px/1.45 var(--ui); }
+#wander .top { display:flex; align-items:center; justify-content:space-between; } #wander b { font-size:19px; font-weight:600; }
+#wander button { border:0; background:none; color:inherit; cursor:pointer; border-radius:12px; min-height:42px; font:600 16px var(--ui); }
+#wander .ask2 { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-height:44px; } #wander .ask2 button { padding:0 18px; border:1.5px solid var(--line-strong); }
+#wander .ask2 button.on { background:var(--accent-soft); color:var(--on-accent-soft); border-color:var(--accent); }
+#wander textarea { width:100%; margin-top:8px; padding:10px 12px; border:1.5px solid var(--line-strong); border-radius:12px; background:var(--bg); color:var(--ink); font:16px/1.45 var(--ui); resize:none; }
+#wander textarea::placeholder { color:var(--ink-muted); opacity:1; }
+#wander .row { margin-top:12px; } #wander .go { width:100%; min-height:48px; background:var(--accent); color:var(--on-accent); } #wander .go:hover { filter:brightness(1.08); }
+body.wandering #text span[data-w] { cursor:pointer !important; } body.wandering #text span[data-w]:hover { background:var(--accent-soft); border-radius:4px; }
+#text .lastword { background:var(--accent-soft); box-shadow:0 0 0 2px var(--accent); border-radius:4px; }
+body.wandering .nudge, body.wandering #way, body.wandering #partbar, body.wandering #ask { display:none; }
 #gaps { margin:44px 0 0; padding:20px 22px; border-radius:14px; background:var(--sunken); font:17px/1.5 var(--ui); letter-spacing:0; word-spacing:0; }
 #gaps > b { display:block; font-weight:600; font-size:19px; }
 #gaps .gap { margin-top:14px; padding:16px 18px; border-radius:12px; border:1px solid var(--line); background:var(--surface); }
@@ -735,6 +767,7 @@ function publishPrefs(){
     autofocus_off: prefOn("autofocus_off") ? 1 : 0,
     questions: prefOn("questions") ? 1 : 0,
     rewards: prefOn("rewards") ? 1 : 0,
+    skips: skipsOn() ? 1 : 0,
     hint_seen: pref("hint_seen", 0) ? 1 : 0,
     theme: window.__theme || "auto",
     typo: TYPO,
@@ -811,6 +844,7 @@ function syncTypoPanel(){
   if (sb){ sb.classList.toggle("on", short); sb.textContent = short ? "short lines: on" : "try short lines"; }
   const ml = document.getElementById("s-measure"); if (ml) ml.disabled = short;
   for (const k of ["questions", "rewards"]){ const c = document.getElementById("c-" + k); if (c) c.checked = prefOn(k); }
+  const sk = document.getElementById("c-skips"); if (sk) sk.checked = skipsOn();
   for (const k of Object.keys(TYPO_KEYS)){
     const s = document.getElementById("s-" + k), v = document.getElementById("v-" + k);
     if (!s) continue;
@@ -881,7 +915,8 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("textclose").onclick = () => showText(false);
   document.getElementById("typo-reset").onclick = resetTypo;
   document.getElementById("shortlines").onclick = toggleShort;
-  for (const k of ["questions", "rewards"]) document.getElementById("c-" + k).onchange = (e) => choose(k, e.target.checked);
+  for (const k of ["questions", "rewards", "skips"]) document.getElementById("c-" + k).onchange = (e) => choose(k, e.target.checked);
+  document.getElementById("drift").onclick = () => wander ? closeWander() : openWander("button");
   for (const k of Object.keys(TYPO_KEYS)){
     const sl = document.getElementById("s-" + k);
     if (sl) sl.oninput = () => setTypo(k, sl.value);
@@ -902,6 +937,7 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   for (const sp of document.querySelectorAll("#text span[data-w]"))
     sp.onclick = () => {                 // click a highlight to jump to its note
+      if (wander){ pickWander(sp); return; }
       const id = sp.dataset.mark;
       if (id === undefined){ tapWord(sp); return; }     // a card that closes again, never a mark
       showNotes(true);
@@ -985,29 +1021,28 @@ function tapWord(sp){
   if (again){ if (resume) resumeTTS(); return; }           // second tap closes it
   if (tts.on) stopTTS();
   cardResume = resume;
-  const g = GLOSS[w] || {base: w}, make = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text || ""; e.className = cls || ""; return e; };
-  const btn = (label, act) => { const b = make("button", label); b.onclick = act; return b; };
+  const g = GLOSS[w] || {base: w};
   tell("help", w, g.base); sp.classList.add("asked");
   const tp = sp.closest("p"); tapsIn.set(tp, (tapsIn.get(tp) || 0) + 1);
   recallWord(g.base, true);                                 // marked from here on, and in the next chapter
-  const card = wordCard = make("div", "", "wordcard");
+  const card = wordCard = make("div", "wordcard");
   card.dataset.word = w; card.setAttribute("role", "dialog"); card.setAttribute("aria-label", "About " + w);
-  const say = btn("", () => { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(w);
+  const say = press("", () => { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(w);
                               const v = bestVoice(); if (v) u.voice = v; u.rate = .75; speechSynthesis.speak(u); });
   say.innerHTML = ICONS.speaker; say.title = "Hear it"; say.setAttribute("aria-label", "Hear it");
-  const top = make("div", "", "top"); top.append(make("b", (g.parts || g.base).replaceAll("\u00b7", "\u200a\u00b7\u200a")), say);
-  const mine = make("p", g.own, "own"); mine.hidden = !g.own;
+  const top = make("div", "top"); top.append(make("b", "", (g.parts || g.base).replaceAll("\u00b7", "\u200a\u00b7\u200a")), say);
+  const mine = make("p", "own", g.own); mine.hidden = !g.own;
   const parts = [top, mine];
-  if (g.everyday) parts.push(make("p", g.everyday));
-  if (g.special){ const p = make("p"); p.append(make("i", "In " + g.field + ": "), g.special); parts.push(p); }
-  if (!g.everyday && !g.special && !g.own) parts.push(make("p", "It isn\u2019t in the dictionary. Write what you think it means and it will be here next time."));
-  const row = make("div", "", "row"), field = document.createElement("textarea");
+  if (g.everyday) parts.push(make("p", "", g.everyday));
+  if (g.special){ const p = make("p"); p.append(make("i", "", "In " + g.field + ": "), g.special); parts.push(p); }
+  if (!g.everyday && !g.special && !g.own) parts.push(make("p", "", "It isn\u2019t in the dictionary. Write what you think it means and it will be here next time."));
+  const row = make("div", "row"), field = document.createElement("textarea");
   field.placeholder = "What it means, in your words"; field.value = g.own || ""; field.hidden = true;
   const save = () => { g.own = field.value.trim(); GLOSS[w] = g; tell("meaning", w, g.base, g.own);
                        mine.textContent = g.own; mine.hidden = !g.own; field.hidden = true; write.textContent = "My own words"; };
-  const write = btn("My own words", () => { if (field.hidden){ field.hidden = false; write.textContent = "Save"; field.focus(); } else save(); });
+  const write = press("My own words", () => { if (field.hidden){ field.hidden = false; write.textContent = "Save"; field.focus(); } else save(); });
   field.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter"){ e.preventDefault(); save(); } if (e.key === "Escape") closeWord(); };
-  row.append(write, btn("I know this one", () => {
+  row.append(write, press("I know this one", () => {
     tell("known", w, g.base); recallWord(g.base, false);
     bumpLayout(); closeWord(); }));
   card.append(...parts, field, row);
@@ -1017,14 +1052,16 @@ function tapWord(sp){
   card.style.top = (window.scrollY + (below ? r.bottom + 10 : Math.max(64, r.top - card.offsetHeight - 10))) + "px";
 }
 document.addEventListener("mousedown", (e) => {
-  if (wordCard && !wordCard.contains(e.target) && !e.target.closest("#text span[data-w]")) closeWord();
+  if (wordCard && !wordCard.contains(e.target) && !e.target.closest("#text span[data-w], .skiptag")) closeWord();
 });
 // A paragraph counts as read once it has been the current one for a quarter of the
 // time it would take at this reader's pace: scrolling past is not reading.
 const spent = new Map();
+window.__plain = 0;                        // read by the recorder: may the eyes be judged now?
 setInterval(() => {
-  if (document.hidden || window.__presence === "away" || window.__tapping || wordCard) return;
-  shareTime(.5); updateGaps(); checkParts();
+  window.__plain = runningText();
+  if (document.hidden || window.__presence === "away" || window.__tapping || wordCard || wander) return;
+  shareTime(.5); if (!document.documentElement.dataset.test) lookBack(.5); updateGaps(); checkParts();
   const p = tts.on ? paragraphs()[tts.par] : currentPar();
   if (!p || p.tagName !== "P" || p.dataset.read) return;
   const spans = [...p.querySelectorAll("span[data-w]:not(.math):not(.mathdisp):not(.codeword)")];
@@ -1040,43 +1077,131 @@ function countRead(p){
   window.__read.push([...seen].map(w => [w, (GLOSS[w] || {}).base || w]));
 }
 // ---------------- parts that slipped past ----------------
-// A gap is a paragraph BETWEEN two you read that never got the time to be read, or one
-// the voice read while your eyes were elsewhere (the recorder says so: setDrift).
-// Time on screen is shared over everything visible, by length, so reading a full
-// screen without scrolling does not make the lower half look skipped.
-const chance = new Map(), drifted = new Set();
+// Two kinds. "passed": it left the screen, or the voice jumped over it, with less than a quarter of
+// the time this reader usually gives a part of that length. "away": the voice read it while the eyes were elsewhere (the recorder says so:
+// setDrift). Time on screen is shared over everything visible, by length.
+// Tried on two real readings, one of them also as it would be in a laptop window: 1 of 227 parts was
+// marked, a box to sign up for a newsletter that had really been passed over. With stretches cut out, so that the page moved on and the reading had not
+// happened, 69 to 81% of the skips of a whole screen were noticed, and 90 to 100% of those of one
+// and a half or more, about 4 seconds later. (A third instead of a quarter found 5 to 9 points more
+// of the first kind, and marked a part that had been read.) Giving the time to the first unread
+// part instead found more small skips, and marked 12 of 59 parts of a real reading for nothing.
+// A few lines passed over on a screen that never moves stay unseen. Up and down the camera is
+// off by about four lines, and a mark in the wrong place is worse than no mark.
+const chance = new Map(), idle = new Map();          // seconds on the screen; of those, seconds the eyes were not reading
+const missed = new Map();                            // paragraph -> {why, from}
+const again = new Map();                             // marked once: paragraph -> seconds it got since
+const settled = new Set(), sought = new Set(), hinted = new Set();   // never mark again; went back for it; told once
+const noted = new Map();                             // paragraph -> what was saved about it last
 let gapsOffered = false, gapsClosed = false;
 const wordsIn = (p) => p.querySelectorAll("span[data-w]").length;
-const enough = (p) => p.dataset.read || (chance.get(p) || 0) >= wordsIn(p) / Math.max(60, tts.wpm) * 60 * .25;
+const needs = (p) => wordsIn(p) / Math.max(60, tts.wpm) * 60;
+// Somebody who reads faster than the voice gives every paragraph less time. So a paragraph is held
+// against what this reader gives one in the middle of the range: 1 = the whole time at the set pace.
+let usual = .7;
+function findUsual(){
+  const r = paragraphs().filter(p => wordsIn(p) >= 15 && chance.has(p) && p.getBoundingClientRect().bottom < 70).map(p => had(p) / needs(p)).sort((a, b) => a - b);
+  usual = r.length < 5 ? .7 : Math.max(.1, Math.min(1, r[r.length >> 1]));
+}
+const QUARTER = .25, enough = (p) => (chance.get(p) || 0) >= needs(p) * QUARTER * usual;
+const had = (p) => (chance.get(p) || 0) - (idle.get(p) || 0);
+const skipsOn = () => { const v = pref("skips", 1); return v === 1 || v === "1" || v === true; };
+const add = (m, p, s) => m.set(p, Math.max(0, (m.get(p) || 0) + s));
+// The recorder watches whether the eyes go through the lines (rhythm.py). While they do not, time
+// on the screen is not reading time, and it finds that out a few seconds late: `ago`.
+// null = it cannot tell. Then every second counts, as it does without a camera.
+let lineState = null; const ticks = [], stops = [];
+window.setReading = function(state, ago, y){
+  const last = ticks.slice(-Math.round((ago || 0) * 2) || ticks.length);
+  for (const t of last) if (t.idle !== (state === false)){ t.idle = state === false; for (const [p, s] of t.got) add(idle, p, t.idle ? s : -s); }
+  const open = stops[stops.length - 1];
+  if (lineState === false && open && !open.s) open.s = (Date.now() - open.at) / 1000 - (state ? ago || 0 : 0);
+  lineState = state;
+  if (state !== false) return "";
+  const spot = nearest(y), say = spot ? opening(spot, 14) : "";
+  stops.push({at: Date.now() - (ago || 0) * 1000, say: say, s: 0});
+  return say;
+};
+// The paragraph at this height of the page; without a camera position, the one in the middle of the screen.
+function nearest(y){
+  if (y === null || y === undefined) return currentPar();
+  const gap = (p) => { const r = p.getBoundingClientRect(), at = y - window.scrollY; return Math.max(0, r.top - at, at - r.bottom); };
+  return paragraphs().filter(p => wordsIn(p) >= 8 && onScreen(p)).sort((a, b) => gap(a) - gap(b))[0] || currentPar();
+}
+const onScreen = (p) => { const r = p.getBoundingClientRect(); return r.bottom > 80 && r.top < window.innerHeight - 40; };
+// Is there running text to follow, and nothing else going on? In code, tables and short lists the
+// eyes move in another way, and nobody should be called distracted for it.
+function runningText(){
+  if (wordCard || wander || document.hidden || document.getElementById("help").open || /^(TEXTAREA|INPUT|SELECT)$/.test((document.activeElement || {}).tagName || "")) return 0;
+  const H = window.innerHeight, line = currentTypo().size * currentTypo().lead;
+  return paragraphs().reduce((n, p) => { const r = p.getBoundingClientRect();
+    return r.height > line * 1.6 ? n + Math.max(0, Math.min(r.bottom, H) - Math.max(r.top, 56)) : n; }, 0) > (H - 56) * .45 ? 1 : 0;
+}
 function shareTime(sec){
-  const vis = tts.on ? [paragraphs()[tts.par]].filter(Boolean) : paragraphs().filter(p => {
-    const r = p.getBoundingClientRect(); return r.bottom > 80 && r.top < window.innerHeight - 40; });
-  const total = vis.reduce((n, p) => n + wordsIn(p), 0) || 1;
-  for (const p of vis) chance.set(p, (chance.get(p) || 0) + sec * wordsIn(p) / total);
+  const ps = paragraphs(), H = window.innerHeight;
+  let vis = tts.on ? [ps[tts.par]].filter(Boolean) : ps.filter(onScreen);
+  if (!tts.on){                                      // came back for a part: then that is what is being read, one paragraph after the other
+    const back = vis.find(p => again.has(p) && again.get(p) < needs(p) && (sought.has(p) || (missed.get(p) || {}).why !== "away")
+                               && p.getBoundingClientRect().top < H * .75 && p.getBoundingClientRect().bottom > H * .15);
+    if (back) vis = [back];
+  }
+  const total = vis.reduce((n, p) => n + wordsIn(p), 0) || 1, got = vis.map(p => [p, sec * wordsIn(p) / total]), still = !tts.on && lineState === false;
+  for (const [p, s] of got){ add(chance, p, s); if (still) add(idle, p, s); else if (again.has(p)) add(again, p, s); }
+  ticks.push({got: got, idle: still}); if (ticks.length > 240) ticks.shift();
 }
-function findGaps(){
-  const ps = paragraphs(), ok = ps.map(enough), first = ok.indexOf(true), last = ok.lastIndexOf(true);
-  return ps.map((p, i) => [p, i]).filter(([p, i]) => wordsIn(p) >= 15 && (drifted.has(p) || (i > first && i < last && !ok[i])));
+const unmark = (p) => { missed.delete(p); again.delete(p); };
+// What was left behind? Asked once the page has stayed in one place for three seconds, give or take
+// the two or three lines somebody rolls on while reading (or the voice has been on a paragraph
+// that long), so that it is said while the reader still knows where they were.
+let stood = 0, stoodAt = null;
+function lookBack(sec){
+  const ps = paragraphs(), H = window.innerHeight, at = tts.on ? 1e7 + tts.par * 1e4 : window.scrollY;
+  if (stoodAt !== null && Math.abs(at - stoodAt) < H * .12) stood += sec; else { stood = 0; stoodAt = at; }
+  const box = new Map(ps.map(p => [p, p.getBoundingClientRect()]));
+  for (const [p, m] of [...missed]){
+    if (again.get(p) >= needs(p) * .5){ missed.delete(p); settled.add(p); noteSkip(p, "read it after all"); }
+    else if (m.why === "passed" && !tts.on && box.get(p).top > H) unmark(p);               // it lies ahead again, so it was not skipped
+  }
+  for (const [p, did] of noted) if (did === "passed" && !missed.has(p) && had(p) >= needs(p) * .5){ settled.add(p); noteSkip(p, "read it after all"); }
+  if (window.__profile === "skim"){ ps.filter(onScreen).forEach(p => settled.add(p)); return; }       // skimming is passing over on purpose
+  if (stood < 3) return;
+  findUsual();
+  const first = ps.findIndex(enough); if (first < 0) return;
+  const left = ps.filter((p, i) => i > first && wordsIn(p) >= 15 && !missed.has(p) && !settled.has(p) && had(p) < needs(p) * QUARTER * usual
+                                   && (tts.on ? i < tts.par : box.get(p).bottom < 70));
+  if (!left.length) return;
+  // a long way down, perhaps only to see how it ends: wait until some reading was done there
+  if ((tts.on || box.get(left[0]).top < -1.5 * H) && ps.slice(ps.indexOf(left[left.length - 1]) + 1).reduce((s, p) => s + had(p), 0) < 12) return;
+  for (const p of left){ missed.set(p, {why: "passed", from: 0}); again.set(p, 0); noteSkip(p, "passed"); }
 }
+function noteSkip(p, did){
+  if (did === "passed" ? noted.has(p) : !noted.has(p)) return;
+  noted.set(p, did);
+  window.__parts.push({what: "skip", did: did, opening: opening(p), words: wordsIn(p), got: +had(p).toFixed(1), need: +needs(p).toFixed(1), voice: tts.on ? 1 : 0});
+}
+const findGaps = () => paragraphs().map((p, i) => [p, i]).filter(([p]) => missed.has(p));
 // Gaps next to each other under one heading are one part, not five.
 function headingOf(p){ let e = p; while ((e = e.previousElementSibling)) if (/^H[23]$/.test(e.tagName)) return e.innerText.trim(); return ""; }
 function gapParts(){
   const out = [], ps = paragraphs();
   for (const [p, i] of findGaps()){
-    const g = out[out.length - 1], h = headingOf(p);
-    if (g && g.head === h && ps.slice(g.last + 1, i).every(q => wordsIn(q) < 15)){ g.ps.push(p); g.last = i; }
-    else out.push({head: h, ps: [p], first: i, last: i});
+    const g = out[out.length - 1], h = headingOf(p), why = missed.get(p).why;
+    if (g && g.head === h && g.why === why && ps.slice(g.last + 1, i).every(q => wordsIn(q) < 15)){ g.ps.push(p); g.last = i; }
+    else out.push({head: h, why: why, ps: [p], first: i, last: i, from: missed.get(p).from});
   }
   return out;
 }
 const spell = (s) => s < 1 ? "less than a second" : s < 1.5 ? "about a second" : s < 10 ? "about " + Math.round(s) + " seconds"
   : s < 55 ? "about " + Math.round(s / 5) * 5 + " seconds" : s < 90 ? "about a minute" : "about " + Math.round(s / 60) + " minutes";
 // Why it is marked, in the numbers the decision was made with.
-function whyMissed(ps){
-  const one = ps.length === 1, it = one ? "it" : "them";
-  if (ps.every(p => drifted.has(p))) return "The voice read " + it + " while your eyes were somewhere else.";
-  const had = ps.reduce((n, p) => n + (chance.get(p) || 0), 0), need = ps.reduce((n, p) => n + wordsIn(p), 0) / Math.max(60, tts.wpm) * 60;
-  return (one ? "It" : "These " + ps.length + " paragraphs") + " got " + spell(had) + " of your time. At your pace " + (one ? "it takes " : "they take ") + spell(need) + ".";
+function whyMissed(g){
+  const one = g.ps.length === 1;
+  if (g.why === "away"){
+    const spot = sentenceSpans(g.ps[0].querySelectorAll("span[data-w]")[g.from]).slice(0, 6).map(e => e.innerText.trim()).join(" ");
+    return "The voice read " + (one ? "it" : "them") + " while your eyes were somewhere else" + (g.from > 0 && spot ? ", from about \u201c" + spot + " \u2026\u201d on." : ".");
+  }
+  const got = g.ps.reduce((n, p) => n + had(p), 0), need = g.ps.reduce((n, p) => n + needs(p), 0);
+  return (one ? "It" : "These " + g.ps.length + " paragraphs") + " got " + spell(got) + " of your time. At your pace " + (one ? "it takes " : "they take ") + spell(need) + ".";
 }
 // What it says, in the author's own words: the sentence with most of the words this text keeps
 // coming back to (Luhn 1958). Nothing is made up, and nothing leaves the computer.
@@ -1105,44 +1230,151 @@ function wordsOf(ps){
   return [...document.querySelectorAll("#text .know div")].map(d => [d.children[0].textContent, d.children[1].textContent]).filter(([w]) => here.has(w)).slice(0, 2);
 }
 const opening = (p, n) => [...p.querySelectorAll("span[data-w]")].slice(0, n || 9).map(e => e.innerText.trim()).join(" ");
-window.setDrift = function(i, away){
-  const p = paragraphs()[i]; if (!p) return "";
-  away ? drifted.add(p) : drifted.delete(p); updateGaps(); return opening(p);
+const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+const press = (label, act, cls) => { const b = make("button", cls, label); b.onclick = act; return b; };
+// Three paragraphs in a row without looking is no drifting: somebody is listening, and that is reading too.
+const unseen = [];
+window.setDrift = function(i, away, w){
+  const p = paragraphs()[i]; if (!p) return ["", ""];
+  const all = [...p.querySelectorAll("span[data-w]")], from = away && all[w] ? sentenceSpans(all[w]) : [];
+  if (away) unseen.push(p); else unseen.length = 0;
+  if (unseen.length > 2){ for (const q of unseen) if ((missed.get(q) || {}).why === "away") unmark(q); }
+  else if (away){ missed.set(p, {why: "away", from: Math.max(0, all.indexOf(from[0]))}); again.set(p, 0); }
+  else if ((missed.get(p) || {}).why === "away") unmark(p);
+  updateGaps();
+  return [opening(p), from.slice(0, 16).map(e => e.innerText.trim()).join(" ")];
 };
+function drop(g, did){ for (const p of g.ps){ noteSkip(p, did); unmark(p); settled.add(p); } updateGaps(); }
+// ---- shown where it happened, as it happens ----
+// One calm block behind the whole part. The words themselves keep their look: marking some
+// words makes the others look unimportant, as one reader found out the hard way.
+const bands = new Map();
+function paintSkips(parts){
+  const now = new Map(parts.map(g => [g.ps[0], g]));
+  for (const [p, el] of [...bands]) if (!now.has(p)){
+    bands.delete(p); el.band.classList.remove("on"); el.tag.remove(); setTimeout(() => el.band.remove(), 900); }
+  for (const [p, g] of now){
+    let el = bands.get(p);
+    if (!el){
+      el = {band: make("div", "skipband"), tag: press("", (e) => { e.stopPropagation(); whyCard(el.g); }, "skiptag"), high: 0};
+      el.band.setAttribute("aria-hidden", "true"); p.append(el.band, el.tag); bands.set(p, el);
+      el.band.getBoundingClientRect(); el.band.classList.add("on");
+    }
+    el.g = g;
+    const high = g.ps[g.ps.length - 1].getBoundingClientRect().bottom - p.getBoundingClientRect().top, says = g.why === "away" ? "Eyes elsewhere" : "Skipped";
+    if (Math.abs(high - el.high) > .5){ el.high = high; el.band.style.height = high + 20 + "px"; }
+    if (el.tag.dataset.says !== says){ el.tag.dataset.says = says; el.tag.replaceChildren(says + " \u00b7 ", make("span", "", "why?")); }
+  }
+}
+function whyCard(g){
+  const open = wordCard && wordCard.about === g.ps[0], voice = cardResume || tts.on;
+  cardResume = false; closeWord();
+  if (open){ if (voice) resumeTTS(); return; }
+  if (voice) leaveFrom();
+  if (tts.on) stopTTS();
+  const card = wordCard = make("div", "wordcard why"), at = bands.get(g.ps[0]).tag, done = (act) => () => { cardResume = false; closeWord(); act(); };
+  card.about = g.ps[0]; cardResume = voice;
+  card.setAttribute("role", "dialog"); card.setAttribute("aria-label", "Why this part is marked");
+  const on = (act) => () => { const going = cardResume; cardResume = false; closeWord(); act(); if (going) resumeTTS(); };
+  const row = make("div", "row");
+  row.append(press("Read it to me", done(() => hear(g))), ...(g.why === "away" ? [press("I was listening", on(() => drop(g, "listened")))]
+    : [press("I did read it", on(() => drop(g, "had read it"))), press("I skipped it on purpose", on(() => drop(g, "on purpose")))]));
+  card.append(make("b", "", g.why === "away" ? "Your eyes were elsewhere" : g.ps.length === 1 ? "You passed over this" : "You passed over these " + g.ps.length + " paragraphs"),
+              make("p", "", whyMissed(g)), make("p", "says", "\u201c" + keySentence(g.ps) + "\u201d"), make("p", "small", "The colour goes once you have read it."), row);
+  document.body.append(card);
+  // beside the text if there is room, so that it never covers the part it is about
+  const r = at.getBoundingClientRect(), edge = g.ps[0].getBoundingClientRect().right + 32, beside = edge + card.offsetWidth + 12 < window.innerWidth - (document.body.matches(".notes-open, .text-open") ? 336 : 0);
+  card.style.left = (beside ? edge : Math.max(12, Math.min(r.right - card.offsetWidth, window.innerWidth - card.offsetWidth - 12))) + "px";
+  card.style.top = window.scrollY + (beside ? Math.max(64, Math.min(r.top, window.innerHeight - card.offsetHeight - 12)) : r.top > card.offsetHeight + 70 ? r.top - card.offsetHeight - 8 : r.bottom + 8) + "px";
+  row.firstChild.focus({preventScroll: true});
+}
+// ---- there and back ----
+let cameFrom = null, wayTimer = null;
+function hideWay(){ clearTimeout(wayTimer); const w = document.getElementById("way"); if (w) w.remove(); }
+function showWay(text, act, ms, also){
+  hideWay();
+  const el = make("div"), r = document.getElementById("text").getBoundingClientRect();
+  el.id = "way"; el.setAttribute("role", "status"); el.style.left = r.left + r.width / 2 + "px";
+  const x = press("\u00d7", () => { hideWay(); cameFrom = null; }, "x"); x.setAttribute("aria-label", "Leave it");
+  el.append(press(text, act, "go"), ...(also ? [also] : []), x); document.body.append(el);
+  const leave = () => { wayTimer = setTimeout(() => el.matches(":hover, :focus-within") ? leave() : hideWay(), ms); };
+  if (ms) leave();
+}
+const glide = (by) => window.scrollBy({top: by, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
+function leaveFrom(){                                // remember the exact line, and the voice's word
+  const w = document.querySelector("#text .speaking") || currentWord();
+  if (!cameFrom && w) cameFrom = {w: w, y: w.getBoundingClientRect().top, voice: tts.on ? [tts.par, tts.word] : null, gone: false};
+}
+function goBack(){
+  const c = cameFrom; cameFrom = null; hideWay(); if (!c) return;
+  glide(c.w.getBoundingClientRect().top - c.y); showSentence(c.w);
+  if (c.voice) speakFrom(c.voice[0], c.voice[1]);
+}
+const wayBack = () => showWay("\u2193 Back to where you were", goBack, 0);
+function visit(g){
+  report("gaps", "went back"); leaveFrom(); if (tts.on) stopTTS(); clearTimeout(tts.timer);
+  g.ps.forEach(p => sought.add(p)); glide(g.ps[0].getBoundingClientRect().top - Math.max(window.innerHeight * .2, 190)); wayBack();      // its heading stays clear of the button
+}
+function hear(g){
+  report("gaps", "listened"); leaveFrom(); g.ps.forEach(p => sought.add(p)); hideWay();
+  startFrom(g.first, g.last, g.why === "away" ? g.from : 0);
+}
+function partHeard(){                                // the voice has read the part it was asked for
+  if (!cameFrom){ nudge("That was the part."); return; }
+  if (cameFrom.voice){ nudge("That was the part. Back to where you were."); tts.timer = setTimeout(goBack, 1200); } else wayBack();
+}
+// The sentence, not the word: marking the last sentence or lines after an interruption cut the time to find
+// the way back in from 2.4 to 1.2-1.3 seconds (Jo et al. 2015, 9 readers; the same in 13 more).
+let sentenceTimer = null;
+function showSentence(sp){
+  const all = sentenceSpans(sp); if (!all.length || !window.CSS || !CSS.highlights) return;
+  const r = new Range(); r.setStartBefore(all[0]); r.setEndAfter(all[all.length - 1]);
+  CSS.highlights.set("here", new Highlight(r)); clearTimeout(sentenceTimer); sentenceTimer = setTimeout(() => CSS.highlights.delete("here"), 5000);
+}
+// Said once, while they still know where they were. Nothing if the part is still in view: the colour says it.
+function hintSkips(parts){
+  const up = parts.filter(g => g.why === "passed" && g.ps.some(p => !hinted.has(p)) && g.ps[g.ps.length - 1].getBoundingClientRect().bottom < 70);
+  for (const g of parts) g.ps.forEach(p => hinted.add(p));
+  if (!up.length || cameFrom) return;
+  const n = up.reduce((n, g) => n + g.ps.length, 0);
+  showWay("\u2191 You skipped " + (n === 1 ? "a paragraph" : n + " paragraphs"), () => visit(up[0]), 12000,
+    press("On purpose", () => { hideWay(); up.forEach(g => drop(g, "on purpose")); }, "also"));
+}
 function updateGaps(){
   if (document.documentElement.dataset.test) return;                 // the test page stays plain
-  const gaps = findGaps(), set = new Set(gaps.map(g => g[0]));
-  for (const p of paragraphs()){
-    const m = p.querySelector(".gapmark");
-    if (set.has(p) === !!m) continue;
-    if (m){ m.remove(); continue; }
-    const b = document.createElement("button"); b.className = "gapmark"; b.setAttribute("aria-label", "Why is this part marked?");
-    b.onclick = (e) => { e.stopPropagation(); nudge(whyMissed([p]) + " The mark goes once you have read it.", 9000); };
-    p.prepend(b);
+  const parts = skipsOn() && window.__profile !== "skim" ? gapParts() : [];
+  paintSkips(parts); hintSkips(parts);
+  if (cameFrom && document.getElementById("way")){                    // read on until the old place came up
+    const w = cameFrom.w, r = w.getBoundingClientRect(), here = r.bottom > 60 && r.top < window.innerHeight * .6;
+    if (!here) cameFrom.gone = true;
+    else if (cameFrom.gone){ cameFrom = null; showSentence(w); showWay("You were here", hideWay, 5000); }
   }
-  const found = gapsClosed ? [] : gapParts().filter(g => g.ps.reduce((n, p) => n + wordsIn(p), 0) >= 25);      // a line or two is not worth a question
-  const key = found.map(g => g.ps.map(p => wordsIn(p)) + "@" + g.first).join(), old = document.getElementById("gaps");
-  if ((old ? old.dataset.key : "") === key) return;
+  const found = gapsClosed ? [] : parts.filter(g => g.ps.reduce((n, p) => n + wordsIn(p), 0) >= 25);      // a line or two is not worth a question
+  const still = gapsClosed || !skipsOn() ? [] : stops.filter(s => s.s >= 8 && !s.answer).sort((a, b) => b.s - a.s).slice(0, 2);
+  const key = [found.map(g => g.why + g.ps.map(p => wordsIn(p)) + "@" + g.first), still.map(s => s.at), parked.length].join("|"), old = document.getElementById("gaps");
+  if ((old ? old.dataset.key : "||0") === key) return;
   if (old) old.remove();
-  if (key){
-    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
-    const card = el("div"), more = found.length - 4;
+  if (key !== "||0"){
+    const card = make("div"), more = found.length - 4, one = found.length === 1;
     card.id = "gaps"; card.dataset.key = key;
-    card.append(el("b", "", "Before you go"), el("div", "", (found.length === 1 ? "This part" : "These parts") + " may have slipped past you. Here is why, and what " + (found.length === 1 ? "it says." : "they say.")));
+    card.append(make("b", "", "Before you go"));
+    if (found.length) card.append(make("div", "", (one ? "This part" : "These parts") + " may have slipped past you. Here is why, and what " + (one ? "it says." : "they say.")));
     // the longest ones, in the order of the text
     for (const g of found.map(g => [g, g.ps.reduce((n, p) => n + wordsIn(p), 0)]).sort((a, b) => b[1] - a[1]).slice(0, 4).map(x => x[0]).sort((a, b) => a.first - b.first)){
-      const box = el("div", "gap"), row = el("div", "do"), there = el("button", "", "Take me there"), listen = el("button", "", "Read it to me");
-      box.append(el("b", "", g.head || opening(g.ps[0], 6) + " \u2026"), el("div", "why", whyMissed(g.ps)), el("div", "says", "\u201c" + keySentence(g.ps) + "\u201d"));
-      for (const [w, means] of wordsOf(g.ps)){ const d = el("div", "word"); d.append(el("b", "", w), ": " + means); box.append(d); }
-      there.onclick = () => { report("gaps", "went back"); g.ps.forEach(p => drifted.delete(p)); if (tts.on) stopTTS(); clearTimeout(tts.timer);
-        const p = g.ps[0]; p.scrollIntoView({block:"center", behavior:"smooth"}); p.classList.add("resume"); setTimeout(() => p.classList.remove("resume"), 2600); };
-      listen.onclick = () => { report("gaps", "listened"); g.ps.forEach(p => drifted.delete(p)); startFrom(g.first, g.last); };
-      row.append(there, listen); box.append(row); card.append(box);
+      const box = make("div", "gap"), row = make("div", "do");
+      box.append(make("b", "", g.head || opening(g.ps[0], 6) + " \u2026"), make("div", "why", whyMissed(g)), make("div", "says", "\u201c" + keySentence(g.ps) + "\u201d"));
+      for (const [w, means] of wordsOf(g.ps)){ const d = make("div", "word"); d.append(make("b", "", w), ": " + means); box.append(d); }
+      row.append(press("Take me there", () => visit(g)), press("Read it to me", () => hear(g))); box.append(row); card.append(box);
     }
-    if (more > 0) card.append(el("div", "why", more + " shorter " + (more === 1 ? "part has" : "parts have") + " a dotted line in the margin."));
-    const no = document.createElement("button"); no.className = "quiet"; no.textContent = "I\u2019m fine, carry on";
-    no.onclick = () => { report("gaps", "carried on"); gapsClosed = true; const roll = tts.on && gapsOffered; updateGaps(); if (roll) goNext(); };
-    card.append(no);
+    if (more > 0) card.append(make("div", "why", more + " shorter " + (more === 1 ? "part is" : "parts are") + " coloured in the text."));
+    // Only the reader knows whether it was a daydream. Their answer is what the app can learn from.
+    for (const s of still){
+      const box = make("div", "gap"), row = make("div", "do"), say = (a) => () => { s.answer = a; window.__parts.push({what: "stopwas", s: Math.round(s.s), say: s.say, was: a}); updateGaps(); };
+      box.append(make("b", "", "Your eyes left the lines for " + spell(s.s)), make("div", "why", "Somewhere around \u201c" + s.say + " \u2026\u201d What was it?"));
+      row.append(press("My mind wandered", say("wandered")), press("I was thinking about it", say("thinking")), press("I don\u2019t know", say("unsure"))); box.append(row); card.append(box);
+    }
+    if (parked.length){ const box = make("div", "gap"); box.append(make("b", "", "Parked while you read")); parked.forEach(t => box.append(make("div", "says", t))); card.append(box); }
+    if (found.length || still.length) card.append(press("I\u2019m fine, carry on", () => { report("gaps", "carried on"); gapsClosed = true; const roll = tts.on && gapsOffered; updateGaps(); if (roll) goNext(); }, "quiet"));
     (document.getElementById("next") || document.getElementById("end")).before(card);
   }
   bumpLayout();
@@ -1228,7 +1460,7 @@ function partDone(part){
   part.taps = part.ps.reduce((n, p) => n + (tapsIn.get(p) || 0), 0);
   part.back = part.ps.some(p => backIn.has(p)) ? 1 : 0;
   window.__parts.push({what: "stretch", n: part.n, words: part.words, taps: part.taps, back: part.back,
-    away: part.ps.filter(p => drifted.has(p)).length, mode: window.__profile, voice: tts.on ? tts.wpm : 0,
+    away: part.ps.filter(p => (missed.get(p) || {}).why === "away").length, mode: window.__profile, voice: tts.on ? tts.wpm : 0,
     hard: +(real.reduce((s, p) => s + +p.dataset.h, 0) / (real.length || 1)).toFixed(3),
     room: {size: t.size, lead: t.lead, wsp: t.wsp, lsp: t.lsp, measure: t.measure}});
   drawBeads();
@@ -1291,6 +1523,61 @@ function goalReached(part){
   for (const [label, act] of [["Take a break", () => { if (tts.on) stopTTS(); nudge("Enjoy it. Your place is kept."); }], ["Keep reading", () => { if (prefOn("questions")) partBar(part); }]]){
     const x = document.createElement("button"); x.textContent = label; x.onclick = () => { el.remove(); act(); }; row.append(x); }
   el.append(b, d, row); document.body.append(el);
+}
+
+// ---------------- "my mind wandered" ----------------
+// The camera can see that the eyes left the lines. It cannot see a thought, nor the word that set it
+// off: only the reader knows. So there is one key for it, and naming the word is the record
+// that can show a pattern later. About half of the thoughts people catch while reading or watching
+// were set off by something in the text or film itself (Faber & D'Mello 2018, 88 people).
+// Writing down what the thought is about and WHEN it gets its turn is not decoration: unfinished plans
+// kept interrupting a reading task until people had made a concrete plan for them (Masicampo & Baumeister 2011).
+let wander = null;
+const parked = [];
+function openWander(how){
+  if (document.documentElement.dataset.test || wander) return;
+  const voice = cardResume || tts.on; cardResume = false; closeWord(); hideWay(); bar();
+  const old = document.getElementById("ask"); if (old) old.remove();
+  for (const [id, close] of [["notes", showNotes], ["textpanel", showText]]) if (document.getElementById(id).classList.contains("open")) close(false);
+  wander = {how: how, voice: voice ? [tts.par, tts.word] : null, sp: null, setOff: null};
+  if (tts.on) stopTTS();
+  if (window.CSS && CSS.highlights) CSS.highlights.delete("here");
+  document.body.classList.add("wandering"); document.getElementById("drift").classList.add("on");
+  const el = make("div"), top = make("div", "top"), ask = make("div", "ask2"), ta = make("textarea"), row = make("div", "row"), x = press("\u00d7", closeWander, "x");
+  el.id = "wander"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "My mind wandered");
+  x.setAttribute("aria-label", "Close"); top.append(make("b", "", "It happens to everyone"), x);
+  ask.append("Tap the last word you remember.");
+  ta.rows = 2; ta.placeholder = "Want to keep the thought? Park it here, and say when it gets its turn: \u201ccall the bank tomorrow at 10\u201d";
+  ta.setAttribute("aria-label", "Park the thought for later");
+  ta.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey){ e.preventDefault(); endWander(); } if (e.key === "Escape") closeWander(); };
+  row.append(press("Back to reading", endWander, "go")); el.append(top, ask, ta, row); document.body.append(el);
+}
+function pickWander(sp){
+  for (const e of document.querySelectorAll(".lastword")) e.classList.remove("lastword");
+  wander.sp = sp; wander.setOff = null; sp.classList.add("lastword");
+  const ask = document.querySelector("#wander .ask2"), word = sp.innerText.trim().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "") || sp.innerText.trim();
+  const choice = (label, v) => { const b = press(label, () => { wander.setOff = v; for (const o of ask.querySelectorAll("button")){ o.classList.toggle("on", o === b); o.setAttribute("aria-pressed", o === b); } }); b.setAttribute("aria-pressed", "false"); return b; };
+  ask.replaceChildren(make("span", "", "Did \u201c" + word + "\u201d set it off?"), choice("Yes", true), choice("No", false));
+}
+function closeWander(){
+  if (!wander) return null;
+  const w = wander; wander = null;
+  document.getElementById("wander").remove(); document.body.classList.remove("wandering"); document.getElementById("drift").classList.remove("on");
+  for (const e of document.querySelectorAll(".lastword")) e.classList.remove("lastword");
+  return w;
+}
+function endWander(){
+  const thought = document.querySelector("#wander textarea").value.trim().slice(0, 300), w = closeWander(), all = w.sp ? sentenceSpans(w.sp) : [];
+  const text = (es) => es.map(e => e.innerText.trim()).join(" "), home = w.sp && w.sp.closest("p");
+  window.__parts.push({what: "wander", how: w.how, word: w.sp ? cleanWord(w.sp.innerText) || w.sp.innerText.trim() : "", set_off: w.setOff,
+    say: text(all.slice(0, 40)), opening: home ? opening(home) : "", thought: thought, voice: w.voice ? 1 : 0});
+  if (thought){ parked.push(thought); nudge("Parked. You\u2019ll see it again when you finish."); }
+  if (w.sp){                                          // back to the start of that sentence
+    const r = all[0].getBoundingClientRect(), H = window.innerHeight;
+    if (r.top < H * .15 || r.bottom > H * .7) glide(r.top - H * .34);
+    showSentence(w.sp);
+  }
+  if (w.voice) home ? speakFrom(parIndex(home), [...home.querySelectorAll("span[data-w]")].indexOf(all[0])) : speakFrom(...w.voice);
 }
 
 // ---------------- attention, progress, recall ----------------
@@ -1374,8 +1661,8 @@ window.setPresence = function(state){
 // uninvited is the thing the reader asked to have removed, and it came back once
 // because this code read localStorage (forgotten every session) instead of the
 // saved preference.
-//   voice off -> offer the read-along
-//   voice on  -> ask for the gist, and offer to go back. Explaining the passage
+//   voice off -> ask whether the mind wandered, and offer the read-along
+//   voice on  -> ask for the gist, and offer to go back to where the eyes left. Explaining the passage
 //                at the moment attention drifts, then re-reading, improved
 //                comprehension a WEEK later (Mills et al. 2020, d = .35 and .31).
 // The voice keeps going while the question is up: a webcam gets this wrong often
@@ -1399,15 +1686,19 @@ function ask(kind, question, choices){
   const timer = setTimeout(() => close("ignored"), 20000);
   document.body.appendChild(el);
 }
-window.setAttention = function(level){
+window.setAttention = function(level, at){           // at: [paragraph, word] where the eyes left the voice
   window.__attention = level;
   if (level !== "low" || !prefOn("questions")) return;
   if (document.querySelector(".recall.waiting")) return;      // already asking
-  if (!tts.on) ask("voice", "Shall I read along from here?",
-                   [["yes", "accepted", resumeTTS], ["not now", "declined"]]);
+  if (wander) return;
+  if (!tts.on) ask("wander", "Did your mind wander?",
+                   [["yes", "wandered", () => openWander("asked")], ["no, I was thinking", "thinking"], ["read to me from here", "accepted", resumeTTS]]);
   else ask("drift", "Can you say what this part is about?",
            [["yes, carry on", "with it"],
-            ["take me back a bit", "went back", () => startFrom(Math.max(0, tts.par - 1))]]);
+            ["take me back a bit", "went back", () => {
+              const sp = at && paragraphs()[at[0]] && paragraphs()[at[0]].querySelectorAll("span[data-w]")[at[1]];
+              if (!sp){ startFrom(Math.max(0, tts.par - 1)); return; }
+              startFrom(at[0], undefined, [...paragraphs()[at[0]].querySelectorAll("span[data-w]")].indexOf(sentenceSpans(sp)[0])); }]]);
 };
 let nudgeTimer = null;
 function nudge(msg, ms){
@@ -1604,7 +1895,7 @@ document.addEventListener("mousedown", (e) => { pressAt = [e.clientX, e.clientY]
 document.addEventListener("mouseup", (e) => {
   const dragged = pressAt && Math.hypot(e.clientX - pressAt[0], e.clientY - pressAt[1]) > 12;
   pressAt = null;
-  if (!dragged) { window.getSelection().removeAllRanges(); return; }
+  if (!dragged || wander) { window.getSelection().removeAllRanges(); return; }
   const spans = selectedSpans();
   if (spans.length){
     const id = addMark(spans);
@@ -1715,6 +2006,8 @@ document.addEventListener("keydown", (e) => {
       nudge("Highlight removed"); }
   }
   if (document.getElementById("help").open) return;      // Esc there just closes the card
+  if (e.key === "Escape" && wander){ closeWander(); return; }
+  if ((e.key === "d" || e.key === "D") && !e.metaKey && !e.ctrlKey && !e.altKey){ wander ? closeWander() : openWander("key"); return; }
   if (e.key === "Escape" && wordCard){ closeWord(); return; }
   if (e.key === "f" || e.key === "F") toggleFocus();
   if (e.key === "?") document.getElementById("help").showModal();
@@ -1835,13 +2128,17 @@ function bumpWpm(d){
   localStorage.setItem("wpm", tts.wpm); publish(); publishPrefs();
   restartHere();                                  // take effect from this word on
 }
-function startFrom(i, until){                // until: the last paragraph to read, if only a part is wanted
+function startFrom(i, until, word){          // until: the last paragraph to read, if only a part is wanted
   // Reject an index that is not a paragraph of THIS page: only the read-along
   // chain itself may reach speakPar's end-of-chapter branch, which navigates.
   if (!(i >= 0 && i < paragraphs().length)) { stopTTS(); return; }
   tts.paused = false; window.__ttsPaused = false;   // an explicit start beats "away"
   if (paragraphs()[i].dataset.read) backIn.add(paragraphs()[i]);       // going over it again
-  haltEngine(); tts.on = true; tts.until = until === undefined ? null : until; publish(); speakPar(i);
+  speakFrom(i, word || 0, until);
+}
+function speakFrom(i, word, until){
+  tts.paused = false; window.__ttsPaused = false;
+  haltEngine(); tts.on = true; tts.until = until === undefined ? null : until; publish(); speakPar(i, word);
 }
 // macOS ships several voice tiers. The default is the flat robotic one; the
 // Siri / Premium / Enhanced voices are markedly more human. Pick the best
@@ -1968,7 +2265,7 @@ function sayPar(i, startWord){
   };
   u.onend = () => {
     if (myGen !== tts.gen || !tts.on || tts.ahead > i) return;      // cancelled, or the next one is already on its way
-    if (i === tts.until){ tts.until = null; stopTTS(); nudge("That was the part."); return; }
+    if (i === tts.until){ tts.until = null; stopTTS(); partHeard(); return; }
     tts.timer = setTimeout(() => {
       if (myGen !== tts.gen || !tts.on || tts.paused) return;
       if (card()) holdForRecall(card(), i + 1); else speakPar(i + 1, 0);
@@ -2051,7 +2348,7 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
             buf = []
     if buf: parts.append("\n".join(buf))
     paragraphs = [p for p in parts if p.strip()]
-    memory = memory or {"active": set(), "known": set(), "own": {}, "lost": [], "drift": []}
+    memory = memory or {"active": set(), "known": set(), "own": {}, "lost": [], "drift": [], "skipped": []}
     from recorder import words as _words
     gloss = {}                           # word on the page -> what its card says
 
@@ -2078,6 +2375,7 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
                 gloss[w] = {**(g or {"base": w}), "own": memory["own"].get(base, "")}
     lost = [o.split() for o in memory["lost"]]
     drift = [o.split() for o in memory.get("drift", [])]
+    skipped, passing = [o.split() for o in memory.get("skipped", [])], False
     know = _words_to_know(prose_words, gloss, memory, model)
     plain = {"coef": COEF, "intercept": INTERCEPT}       # an average reader, to see what the reader's own model changes
     usual = sorted(hardness(w, plain) for w in prose_words if len(w) > 2) or [0.6, 0.75]
@@ -2239,6 +2537,13 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
             earlier += 1
             body.append("<div class='again'>Your eyes wandered off around here last time. "
                         "It may be worth a second look.</div>")
+        elif not heading and any(len(o) >= 4 and first[:len(o)] == o for o in skipped):
+            if not passing:                              # one note for a whole run of them
+                earlier += 1
+                body.append("<div class='again'>You skipped this part last time.</div>")
+            passing = True
+        elif not heading and len(first) >= 15:           # a short line in between does not end the run
+            passing = False
         if not heading:
             mine, usual_way = _steps(words_html, heavy), _steps(words_html, heavy_usual)
             at = [{i for i, s in enumerate(w) if s.startswith("<span class='step'")} for w in (mine, usual_way)]
@@ -2273,6 +2578,7 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
                  "<div id='tools'>"
                  f"<button id='focusbtn' title='Dim everything except the paragraph you are on (F)'>{ICONS['spot']}"
                  "<span class='word'>Spotlight</span></button>"
+                 f"<button id='drift' title='My mind wandered (D)'>{ICONS['cloud']}<span class='word'>Daydream</span></button>"
                  f"<button id='marks' title='Your highlights and notes (N)'>{ICONS['note']}<span class='word'>Notes</span></button>"
                  "<button id='textbtn' title='Text size, spacing and voice (T)'>Aa<span class='word'>Text</span></button>"
                  "<button id='theme' aria-label='Light or dark'></button>"
@@ -2285,7 +2591,8 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
                  "<dt><kbd>N</kbd></dt><dd>Open your notes</dd>"
                  "<dt><kbd>T</kbd></dt><dd>Change text size, spacing or voice</dd>"
                  "<dt><kbd>F</kbd></dt><dd>Spotlight one paragraph. <kbd>Esc</kbd> turns it off</dd>"
-                 "<dt>Dotted line</dt><dd>That part may have slipped past you. Tap the line to see why</dd>"
+                 "<dt><kbd>D</kbd></dt><dd>My mind wandered. Shows the way back, and keeps the thought for later</dd>"
+                 "<dt>Coloured part</dt><dd>You passed over it. Tap its label to see why. Turn this off under Aa</dd>"
                  "<dt>Questions and rewards</dt><dd>Both are your choice. Turn them on or off under Aa</dd></dl>"
                  f"{_from_you(model, prefs, wpm, len(tapped), earlier, spaces, moved, swapped)}"
                  "<button class='ctl' id='helpclose'>Close</button></dialog>"
@@ -2316,6 +2623,7 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
                  "<input type='range' id='s-lsp' min='0' max='0.12' step='0.01'>"
                  "<div class='row'><button id='shortlines'>try short lines</button>"
                  "<button id='typo-reset'>reset this mode</button></div>"
+                 "<label><input type='checkbox' id='c-skips'> Show me what I skipped</label>"
                  "<label><input type='checkbox' id='c-questions'> Ask me how each part was</label>"
                  "<label><input type='checkbox' id='c-rewards'> Show my progress and my treat</label>"
                  "<label>Voice</label><select id='voice' title='voice'></select> "

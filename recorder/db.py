@@ -345,7 +345,8 @@ DEFAULT_PREFS = {"wpm": None, "voice": None, "profile": None,
                  "autofocus_off": 0, "hint_seen": 0, "mark_density": None,
                  "theme": "auto", "typo": None,
                  # the reader's choice, off until they say yes: questions between parts, and rewards
-                 "questions": 0, "rewards": 0, "goal": "half", "treat": ""}
+                 "questions": 0, "rewards": 0, "goal": "half", "treat": "",
+                 "skips": 1}                # colour the parts that were passed over; on, because it was asked for
 
 
 def get_prefs(conn, user_id):
@@ -376,7 +377,7 @@ def profile_performance(conn, user_id):
     """How the reader actually does in each reading mode.
 
     Time spent is not the same as reading well: this pairs each profile stretch
-    with the words covered and the attention dips inside it, so 'which mode
+    with the words covered and the times the eyes left the lines, so 'which mode
     should be the default' can be answered with evidence instead of a guess.
     """
     rows = conn.execute("""
@@ -398,20 +399,23 @@ def profile_performance(conn, user_id):
             SELECT AVG(CASE WHEN word_index IS NOT NULL THEN 1.0 ELSE 0 END)
             FROM samples WHERE session_id = ? AND t_ms BETWEEN ? AND ? AND face_detected = 1""",
             (sid, t0, t1)).fetchone()[0]
-        lows = conn.execute("""
-            SELECT COUNT(*) FROM events WHERE session_id = ? AND kind = 'attention'
-            AND value LIKE 'low%' AND t_ms BETWEEN ? AND ?""", (sid, t0, t1)).fetchone()[0]
-        d = out.setdefault(prof, {"seconds": 0.0, "words": 0, "on_text": [], "lows": 0})
+        # only in readings where the camera could see the lines (rhythm.py), or "none" would mean "not measured"
+        seen = conn.execute("SELECT 1 FROM events WHERE session_id = ? AND kind = 'rhythm' AND value LIKE '%\"seen\": true%'", (sid,)).fetchone()
+        stops = conn.execute("SELECT COUNT(*) FROM events WHERE session_id = ? AND kind = 'stop' AND t_ms BETWEEN ? AND ?",
+                             (sid, t0, t1)).fetchone()[0]
+        d = out.setdefault(prof, {"seconds": 0.0, "words": 0, "on_text": [], "stops": 0, "judged": 0.0})
         d["seconds"] += (t1 - t0) / 1000.0
         d["words"] += words or 0
         if on_text is not None:
             d["on_text"].append(on_text)
-        d["lows"] += lows
+        if seen:
+            d["stops"] += stops
+            d["judged"] += (t1 - t0) / 60_000.0
     for prof, d in out.items():
         mins = d["seconds"] / 60.0
         d["wpm"] = (d["words"] / mins) if mins > 0.5 else None
         d["on_text_pct"] = (sum(d["on_text"]) / len(d["on_text"])) if d["on_text"] else None
-        d["lows_per_10min"] = (d["lows"] / mins * 10) if mins > 0.5 else None
+        d["stops_per_10min"] = (d["stops"] / d["judged"] * 10) if d["judged"] > 2 else None
     return out
 
 

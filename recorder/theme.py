@@ -27,6 +27,7 @@ _LIGHT = """
   --speak:#F7CA35; --on-speak:#3D3732;
   --emph:#FBEBB8;          /* the author's bold, comfort mode */
   --rail:#6B4A8F; --rail-track:#E9E1D4;
+  --skip:#FBE8D8; --skip-edge:#B8652E; --skip-ink:#8A4517;      /* passed over: peach, no highlight uses it */
   --select:#CFE0F0;
   --danger:#B03030; --ok:#2E7D32;
   --shadow:0 2px 10px rgba(61,55,50,.10);
@@ -50,6 +51,7 @@ _DARK = """
   --speak:#E8C64A; --on-speak:#1C1B19;
   --emph:#3E3218;
   --rail:#B79BDA; --rail-track:#302D29;
+  --skip:#35271E; --skip-edge:#C98250; --skip-ink:#EBB58D;
   --select:#2A3D4C;
   --danger:#E06B6B; --ok:#6FBF73;
   --shadow:0 2px 10px rgba(0,0,0,.45);
@@ -82,6 +84,7 @@ ICONS = {
     "speaker": _svg('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.500z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6"/>'),
     "note": _svg('<path d="M4 20l1-4L16.5 4.500l3 3L8 19z"/><path d="M14 7l3 3"/>'),
     "spot": _svg('<path d="M4 6h16M4 18h16" opacity=".4"/><path d="M4 12h16" stroke-width="3"/>'),
+    "cloud": _svg('<path d="M7.5 15.5a3.7 3.7 0 0 1-.4-7.400 5 5 0 0 1 9.600-.6 4 4 0 0 1 .3 8z"/><circle cx="7.500" cy="19" r="1.200"/>'),
     "auto": _svg('<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>'),
     "dark": _svg('<path d="M19.5 14.500A8 8 0 0 1 9.5 4.500a8 8 0 1 0 10 10z"/>'),
     "light": _svg('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.600L7 7M17 17l1.4 1.400M5.6 18.400L7 17M17 7l1.4-1.4"/>'),

@@ -19,7 +19,8 @@ Repository: https://github.com/EmmaBucket/mlclass
 | **Text controls** | Size, line spacing, line length, word and letter spacing — per mode, saved, restored, with a one-click reset. Light and dark themes with computed WCAG contrast (11:1 body text in both). |
 | **Read-along** | The browser's own speech engine reads at the pace *your* eyes were measured to read, with karaoke highlighting, resume-where-you-stopped, and per-paragraph start buttons. Pauses when you look down at your notes; resumes when you look back. |
 | **Highlight → note → study sheet** | Drag to highlight a sentence, tag it (question / definition / important / to-do), write a note whenever. At the end you get Markdown and a printable PDF that separates *what the text said* from *what you thought*. |
-| **Attention-aware focus** | If your gaze drifts off the text for a sustained stretch (relative to *your own* baseline that session), the page dims everything but the passage you're on. One key turns it off, and it stays off. |
+| **It shows what you skipped** | Scroll past a part without reading it, and the whole part gets a quiet colour with a label: *Skipped · why?* The words themselves don't change. One button takes you there, and the next one takes you back to the very line you came from. |
+| **When your mind wanders** | Press **D**, tap the last word you remember, say whether it set you off, and park the thought for later. The camera helps by noting where your eyes stopped going line by line. It may *ask*, if you allow questions. It never dims or changes the page. |
 | **Chapters flow** | The next chapters are pre-built; the voice rolls straight into the next one. |
 | **Your reading profile** | Every session feeds a personal page: sessions, tired-vs-rested comparisons, which mode holds your attention, what you highlighted, and *exactly* what the system has learned about you and what it deliberately hasn't. |
 
@@ -45,7 +46,9 @@ web page / text file
 
 **The difficulty model.** Trained first on the [GECO corpus](https://expsy.ugent.be/downloads/geco/) (Ghent Eye-Tracking Corpus: 19 readers, 534,000 words, lab eye-tracker). A word's predicted difficulty comes from its length and corpus frequency — the two effects that replicate across every reader, including me. After 15 tapped words, a second model is fitted on *your* taps and blended with the population model using shrinkage (`weight = taps / (taps + 40)`), so it slides from "general reader" to "you" as evidence accumulates, and never jumps. The camera used to teach it too, and no longer does: with the recorded gaze moved 3 to 6 lines away, the model "learned" the same pattern, so it had not come from the words being read.
 
-**The attention rule.** Compares the last ~10 s of gaze-on-text to the last ~100 s of the *same session*. An absolute threshold was tried first and flagged 83–100 % of every session as distracted — on-text rate is only ~35 % even while reading normally, because words are small and webcam gaze is coarse. Thresholds on physiological signals must be relative to the person and the moment.
+**The attention rule.** *Where* the eyes are on the screen is too coarse to tell reading from staring: the first version counted gaze on the text and called 83–100 % of every session distracted. What a webcam does see well is the *rhythm* of reading. The eyes creep to the right and jump back, line after line. `recorder/rhythm.py` adds up evidence for every half second outside such a line, takes it off for every half second inside one (a cumulative sum, [Page, 1954](https://doi.org/10.1093/biomet/41.1-2.100)), and says "stopped" when enough has piled up.
+
+The control is the same recording **played backwards**, where every jump points the wrong way. In the six clear recordings of one reader the eyes were inside a line 57–81 % of the time forwards, and 2–13 % backwards. In five others the rhythm was not clear, and there the app says nothing. With 40 seconds of real not-reading put into real reading at 174 places, it noticed 82 % of them, 17 to 20 seconds after they began. It can't see a mind that wanders while the eyes keep going, and it can't tell a daydream from a hard sentence or a look at the keyboard.
 
 ## Lessons this project learned the hard way
 
@@ -76,6 +79,7 @@ The full list, with how strong each finding is and what the app does with it, is
 - **Coloured overlays** for "scotopic sensitivity" are not supported by the ophthalmology literature; a warm off-white background is offered as a comfort preference, not a treatment.
 - **Say it back, out loud.** Learners with dyslexia did worse than their peers when they had to *type* an answer from memory, and equally well when they *said* it ([Wilschut et al., 2024](https://escholarship.org/uc/item/57w2x9vr)). At section breaks the voice pauses, you say the gist aloud and tap how it went. No microphone is used.
 - **A question when attention drifts.** Asking readers to explain the passage at that moment, then re-read, improved comprehension a week later (*d* = 0.35 and 0.31) but not immediately ([Mills et al., 2020](https://par.nsf.gov/servlets/purl/10284391)). That study used a research-grade eye tracker, so here a drift only ever *asks* — it never changes the page.
+- **No single eye movement gives a wandering mind away.** Over 16 data sets, readers whose mind wandered skipped a few more words and looked at each word less often; blinks did not differ ([Mézière et al., 2025](https://doi.org/10.3758/s13421-025-01797-8)). Those are movements between words, which a webcam can't follow. So the app looks for something coarser (are the eyes going line by line at all?) and leaves the rest to the reader.
 - **Webcam attention detection is weak, so treat it as a hint.** In one study webcam gaze detected off-task thought better than chance, but modestly ([Hutt et al.](https://learninganalytics.upenn.edu/ryanbaker/BRMWebcamGaze.pdf)). In 43 neurodivergent students, time spent looking at the text was *not* related to off-task thought ([Wong et al., 2023](https://learninganalytics.upenn.edu/ryanbaker/lak2023-65.pdf)). Both used broad regions of the page, not single words or lines.
 
 ## Setup (macOS)
@@ -104,7 +108,7 @@ python app.py                # opens the home page in its own window
 
 Paste a link, choose a file, or pick up at the chapter you reached last time. Choose how the page should look (each layout is shown in its own type), switch **Follow my eyes** on or off, and press **Start reading**. Everything else is remembered. Press **Finish** on the page when you are done.
 
-Keys on the page: **M** highlight the sentence you're on · **1–4** tag it · **U** undo · **N** notes · **T** text settings · **F** / **Esc** spotlight one paragraph · **⌘/Alt →** next chapter · **?** help.
+Keys on the page: **M** highlight the sentence you're on · **1–4** tag it · **U** undo · **N** notes · **T** text settings · **F** / **Esc** spotlight one paragraph · **D** my mind wandered · **⌘/Alt →** next chapter · **?** help.
 
 **My reading** shows what you marked, what stuck and how the pages adapt to you. **My notes** writes your highlights out as printable study sheets.
 
@@ -165,10 +169,29 @@ Tested on one real session (one reader, bright room, glasses, dots off by 265 px
 
 What the page does with it:
 
-- a paragraph the voice read while your eyes were elsewhere, or that you scrolled past, gets a dotted line in the margin. Tap the line to see why;
+- a part the voice read while your eyes were elsewhere gets the quiet colour described below, with the label *Eyes elsewhere · why?*;
 - before the chapter ends, those parts are offered once more. Each says why it is there ("It got about 2 seconds of your time. At your pace it takes about 20 seconds"), what it says (the sentence that carries most of the words this text keeps coming back to, in the author's own words), and can be read to you on its own. This is worked out on your computer: nothing is sent anywhere, and nothing is made up;
 - changing the mode, the text size or a panel keeps the line you are reading where it was. Before, switching from Comfort to Focus moved one reader 17 paragraphs ahead, and the app then called those "missed";
 - the next time you open the text, a note sits above the parts where your eyes wandered off.
+
+### It shows what you skipped
+
+The app knows how long every part was on your screen, and how long it takes at your own pace. If you scroll past a part that got less than a quarter of the time your other parts usually get, the whole part is coloured, about four seconds after the page comes to rest.
+
+- **The part, not the words.** Only the background changes. Nothing turns bold, nothing moves, nothing is dimmed.
+- **There and back.** A button says "You skipped 4 paragraphs" and takes you there. It then turns into "Back to where you were". Once you are back at that line, with the button or by simply reading on, the sentence lights up for five seconds. One tap on "On purpose" clears the colour instead.
+- **The label says why**: how long the part was on your screen, how long it takes you, and the sentence that says most of it. You can have it read to you, or answer "I did read it" or "I skipped it on purpose" (or "I was listening", if the voice read it while you looked elsewhere). Once you have read it, the colour goes.
+- **It can be switched off** with "Show me what I skipped" under **Aa**. Skim mode marks nothing, because there skipping is the point.
+
+Tried on two real readings, one of them at two screen sizes: of 227 parts one was coloured, a newsletter box that really had been passed over. To imitate skips, pieces were cut out of the recordings. A skip of one and a half screens or more was noticed 90 to 100% of the time, a whole screen 69 to 81%, half a screen 23 to 44%, and a few lines 10 to 19%. The rule is careful on purpose: a mark in the wrong place is worse than none. A far jump only counts after 12 seconds of reading there, so that looking how a text ends marks nothing. Whether the colour makes people go back and read has not been tested.
+
+### When your mind wanders
+
+A recording can show *that* your eyes left the lines and about where. It can't know which word set off a daydream. You can, so there is a button for it.
+
+- **Press D** or **Daydream**. Tap the last word you remember, and say whether it set you off. You can park the thought, with the moment it gets its turn ("call the bank tomorrow at 10"). It waits for you on the home page, and the page takes you back to the start of that sentence.
+- **Where your focus went**, in your reading profile, shows every half minute of your last readings, the places where your eyes left the lines, the daydreams you caught, and what you skipped and have not read since. Recordings without a clear rhythm are left out.
+- **It waits for eight daydreams** before it says anything about how often a word was the cause. With fewer, it would be a coin toss.
 
 ### Every word looks the same
 
@@ -210,7 +233,7 @@ Two cautions. Readings from before version 32 carry a calibration error that was
 
 ## Data and privacy
 
-All data lives in **`recorder/reading.db`** on your machine — one SQLite file with your sessions, per-frame gaze samples, highlights, notes, and preferences. Nothing is uploaded anywhere. No video is ever stored: the camera frames are reduced to a few numbers per frame (iris position, eyelid opening, head direction, distance, brow) and discarded. The same numbers are kept from the moving dot, so a better method can be tested on them later.
+All data lives in **`recorder/reading.db`** on your machine — one SQLite file with your sessions, per-frame gaze samples, highlights, notes, and preferences. Nothing is uploaded anywhere. (Selenium, which opens the browser, would report anonymous usage statistics to an outside service; the app switches that off.) No video is ever stored: the camera frames are reduced to a few numbers per frame (iris position, eyelid opening, head direction, distance, brow) and discarded. The same numbers are kept from the moving dot, so a better method can be tested on them later.
 
 This repository contains **code only**. The database, session screenshots, exported notes, and downloaded chapter text are excluded (see `.gitignore`).
 
@@ -220,6 +243,7 @@ This repository contains **code only**. The database, session screenshots, expor
 - **Comprehension is not yet measured.** Dwell time is a proxy. The say-it-back ratings are a first step, but they are self-ratings, not test scores; until they accumulate, "faster" cannot be distinguished from "skimmed."
 - **Most of the reading research is on children.** Only a few of the studies above tested adults or university students.
 - **Struggle detection is not trained yet.** It needs about 40 usable answers (roughly ten readings) before it can even be tested, and the facial research suggests a modest result.
+- **Small skips go unseen.** A few lines left out on a screen that doesn't scroll look the same as lines that were read.
 - **Webcam precision** limits gaze to line-level at best (see lesson 4). Blink rate, presence, lean-in, and frown are calibration-free and comparable across sessions; anything word-level needs calibration under ~60 px.
 - **The reading-mode comparison in the profile is not an experiment.** You choose when to switch modes, so a mode used for hard passages will look slower even if it helps.
 
@@ -241,6 +265,8 @@ recorder/
   db.py            SQLite schema (users, sessions, samples, words, events, notes, checks, settings)
   personalize.py   per-reader difficulty model from tapped words, with shrinkage toward the GECO prior
   follow.py        are the eyes with the voice? needs no dots
+  rhythm.py        are the eyes going line by line, and where did they stop? needs no dots
+  focus.py         the part of your profile about focus, daydreams and skipped parts
   struggle.py      which parts were hard work, and whether the face may help to tell
   fit.py, fit.html Find my fit: a short test of three spacings
   words.py         the word memory: meanings, what needed help, when to let a word go

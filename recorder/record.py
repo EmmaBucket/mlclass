@@ -32,7 +32,7 @@ import pyautogui
 
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from recorder import db, dots, features, calibrate, follow, screens, struggle, words
+from recorder import db, dots, features, calibrate, follow, rhythm, screens, struggle, words
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reading.db")
 
@@ -561,6 +561,12 @@ def picture_line(a):
 _FURNITURE = re.compile(r"(?:^|[\s_-])(?:infobox|navbox|sidebar|metadata|[a-z]*mbox|toc|highlighttable|rouge-table)", re.I)
 
 
+# A box that asks for an email address in the middle of an article. Left out only when it is small:
+# some sites put a whole article in a container with such a name.
+_SIGNUP = re.compile(r"(?:^|[\s_-])(?:newsletter|marketo|mailchimp|subscribe|sign-?up)(?:[\s_-]|$)", re.I)
+_SIGNUP_WORDS = 60
+
+
 def table_lines(rows, caption=""):
     """A table of a page -> lines for the text file, as markdown writes tables, or "" if it only arranges the page.
     rows: [[(text, columns wide, rows high, is it a heading), ...], ...]."""
@@ -612,6 +618,7 @@ def fetch_article_text(url):
             super().__init__(convert_charrefs=True)
             self.blocks, self.buf, self.keeping, self.skipping = [], [], 0, 0
             self.tables = []                # the ones we are inside of, innermost last
+            self.boxes = []                 # sign-up boxes: [tag, how many of that tag are open, first block]
 
         def cell_done(self):
             t = self.tables[-1]
@@ -656,7 +663,11 @@ def fetch_article_text(url):
                 if line:
                     self.blocks.append(line)
                 return
-            if not self.skipping: self.in_table(tag, dict(attrs))
+            if not self.skipping:
+                self.in_table(tag, dict(attrs))
+                for b in self.boxes: b[1] += b[0] == tag
+                if tag in ("div", "section", "form") and not self.tables and _SIGNUP.search(dict(attrs).get("class") or ""):
+                    self.boxes.append([tag, 1, len(self.blocks)])
             if tag in self.SKIP: self.skipping += 1
             elif tag in self.CODE and not self.skipping:
                 self.in_code = True; self.buf = []
@@ -671,6 +682,11 @@ def fetch_article_text(url):
 
         def handle_endtag(self, tag):
             if tag == "img": return
+            if not self.skipping:
+                for b in self.boxes: b[1] -= b[0] == tag
+                while self.boxes and not self.boxes[-1][1]:
+                    at = self.boxes.pop()[2]
+                    if sum(len(x.split()) for x in self.blocks[at:]) < _SIGNUP_WORDS: del self.blocks[at:]
             if self.tables and not self.skipping:
                 if tag == "table": self.table_done(); return
                 if tag in ("td", "th", "caption", "tr"): self.cell_done()
@@ -759,9 +775,10 @@ def fetch_article_text(url):
             const isData = (t) => !/FURNITURE/i.test(t.className) && !/^(presentation|none)$/.test(t.getAttribute('role') || '') && !t.querySelector('table, pre')
                 && t.getBoundingClientRect().width > 0 && t.rows.length > 1 && [...t.rows].some(r => r.cells.length > 1) && !cells(t).flat().some(c => c[0].split(' ').length > 80);
             const data = new Set([...document.querySelectorAll('table')].filter(isData));
+            const signup = [...document.querySelectorAll('div, section, form')].filter(e => /SIGNUP/i.test(e.getAttribute('class') || '') && e.innerText.split(/\\s+/).length < BOXWORDS);
             const blocks = [...document.querySelectorAll('p, h1, h2, h3, h4, li, dt, dd, pre, img, figcaption, table')]
               .filter(el => el.tagName === 'TABLE' ? data.has(el) : el.tagName === 'IMG' || !data.has(el.closest('table')))
-              .filter(el => !el.closest('nav, footer, aside, header'))
+              .filter(el => !el.closest('nav, footer, aside, header') && !signup.some(b => b.contains(el)))
               .filter(el => !(el.tagName !== 'PRE' && el.closest('pre')))
               .filter(el => el.tagName !== 'IMG' || drawn(el))
               .filter(el => el.tagName === 'FIGCAPTION' || !el.closest('figcaption'))
@@ -782,7 +799,8 @@ def fetch_article_text(url):
                            || t.split(' ').length >= 3);
             const n = document.querySelector('link[rel=next], a.navigation-next, a[rel=next]');
             return [blocks, n ? n.href : null];
-        """.replace("SMALL_PX", str(SMALL)).replace("FURNITURE", _FURNITURE.pattern))
+        """.replace("SMALL_PX", str(SMALL)).replace("FURNITURE", _FURNITURE.pattern)
+            .replace("SIGNUP", _SIGNUP.pattern).replace("BOXWORDS", str(_SIGNUP_WORDS)))
         blocks = [table_lines(*json.loads(b[6:])) if b.startswith("TABLE ") else b for b in blocks]
         blocks = [b for b in blocks if b]
         for i in range(len(blocks) - 1, 0, -1):            # a caption goes into its picture's block, on the next line
@@ -1177,7 +1195,7 @@ class WordIndex:
 
 
 # ---------------------------------------------------------------------- main
-RECORDER_VERSION = "v36: tables and small headings kept from web pages, and only tapped words teach the word model"
+RECORDER_VERSION = "v37: skipped parts are shown, and a place for daydreams"
 
 
 def main():
@@ -1361,14 +1379,13 @@ def main():
     spoken_state = None            # position of the word the voice is on
     page_href = browser.current_url  # watched so a chapter change remaps the words
     from collections import deque
-    # (t_ms, hit) pairs evicted BY TIME, not by count. Counting frames made the
-    # windows stretch with the camera's frame rate and with how often the reader
-    # looked away -- on the note-taking session the "10 s" window really spanned
-    # 13-63 s, exactly when the rule mattered most.
-    on_text = deque()                # last 10 s of frames where a face was visible
-    on_text_base = deque()           # last 100 s: this reader's normal, this session
-    WIN_MS, BASE_MS = 10_000, 100_000
-    HOLD_MS, COOLDOWN_MS, SETTLE_MS = 12_000, 30_000, 15_000
+    COOLDOWN_MS, SETTLE_MS = 30_000, 15_000
+    beat = rhythm.Rhythm()           # are the eyes going through the lines? needs no dots, no voice
+    beat_at, going = 0.0, None       # when it last looked, and what the page was told
+    plain = 0                        # is there running text on the screen, and nothing else going on?
+    looks = deque(maxlen=900)        # where on the page the eyes were, the last half minute
+    said = deque(maxlen=400)         # (t, x, y, word, paragraph) of every word the voice said
+    stopped_at = {}                  # {when the lines stopped: around which words}
     attention = None                 # last level pushed to the page
     att_cand, att_cand_since, last_flip, back_at = None, None, -1e9, -1e9
     away_since = None                # face gone: reader is doing something else
@@ -1384,27 +1401,53 @@ def main():
     def judge_part():
         """Tell the page, and remember, whether the eyes were with the paragraph just read."""
         nonlocal part_from
-        said, part_from = eyes.pairs[part_from:], len(eyes.pairs)
-        verdict = eyes.paragraphs(said).get(part_now)
+        pairs, part_from = eyes.pairs[part_from:], len(eyes.pairs)
+        verdict = eyes.paragraphs(pairs).get(part_now)
         if verdict is None or follow.LOST <= verdict < follow.IN_STEP:
             return                       # too short, or too close to call
         away = verdict < follow.LOST
-        opening = browser.execute_script("return window.setDrift ? window.setDrift(arguments[0], arguments[1]) : ''",
-                                         part_now, away)
-        db.add_event(conn, sid, t_last[0], "part", json.dumps({"opening": opening, "step": verdict, "away": away}))
+        opening, say = browser.execute_script(
+            "return window.setDrift ? window.setDrift(arguments[0], arguments[1], arguments[2]) : ['', '']",
+            part_now, away, left_at([w for w in said if w[4] == part_now])[1] if away else 0)
+        db.add_event(conn, sid, t_last[0], "part", json.dumps({"opening": opening, "step": verdict, "away": away, "say": say}))
     t_last = [0.0]
+
+    def left_at(heard):
+        """[paragraph, word] where the eyes stopped following the voice, give or take a line."""
+        return [heard[beat.left(heard)][k] for k in (4, 3)] if heard else [part_now, 0]
+
+    def look_for_lines(t_ms, silent):
+        """Once a second: is the reader going through the lines? The page hears only of a change,
+        and then stops or starts the clock that decides which parts were really read."""
+        nonlocal beat_at, going
+        if t_ms - beat_at < 1000:
+            return
+        beat_at = t_ms
+        now = beat.step(t_ms, bool(plain) and not away_state and t_ms - back_at > 5_000, silent)
+        if now is going:
+            return
+        going = now
+        if now is False:
+            began = beat.stops[-1][0]
+            near = [y for t, y in looks if began - 4_000 < t <= began + 1_000]
+            say = browser.execute_script("return window.setReading ? window.setReading(false, arguments[0], arguments[1]) : ''",
+                                         (t_ms - began) / 1000, float(np.median(near)) if near else None)
+            stopped_at.setdefault(began, say)
+        else:
+            browser.execute_script("window.setReading && window.setReading(arguments[0], arguments[1])",
+                                   now, (t_ms - beat.since) / 1000 if now and beat.since else 0)
 
     def poll_page(t_ms):
         """Read what the page is doing (scroll, mode, voice, marks, prefs, chapter)
         and act on it. Runs every 5th frame with a camera, every tick without one."""
         nonlocal prefs_state, recall_state, page_href, word_offset, word_map, word_index
-        nonlocal scroll_y, profile, tts_state, attention, att_cand, att_cand_since
+        nonlocal scroll_y, profile, tts_state, attention, att_cand, att_cand_since, going
         nonlocal last_flip, marks_state, layout_seen, offer_state, spoken_state
-        nonlocal recall_saved, typo_state, help_saved, read_saved, part_now, part_from, parts_saved
+        nonlocal recall_saved, typo_state, help_saved, read_saved, part_now, part_from, parts_saved, plain
         t_last[0] = t_ms
         try:
             (sy, prof, tts, marks, href, recall,
-             prefs_json, layout_n, offer, spoken, helped, read, tapping, done) = browser.execute_script(
+             prefs_json, layout_n, offer, spoken, helped, read, tapping, done, plain) = browser.execute_script(
                 "return [(window.__mlScrollTop ? window.__mlScrollTop()"
                 " : window.scrollY), window.__profile || null,"
                 " window.__tts || null, window.__marks || null,"
@@ -1412,7 +1455,8 @@ def main():
                 " window.__prefs || null, window.__layout || 0,"
                 " window.__offer || null, window.__spoken || null,"
                 " window.__help || null, (window.__read || []).slice(arguments[0]),"
-                " window.__tapping || 0, (window.__parts || []).slice(arguments[1])];", read_saved, parts_saved)
+                " window.__tapping || 0, (window.__parts || []).slice(arguments[1]),"
+                " window.__plain || 0];", read_saved, parts_saved)
             if href != page_href:               # a new chapter counts from zero again
                 help_saved = read_saved = parts_saved = 0
                 helped, read, done = None, [], []         # picked up whole on the next look
@@ -1432,6 +1476,8 @@ def main():
                     if struggle.looks_hard(heavy, item, faces):
                         browser.execute_script("window.looksHard && window.looksHard(arguments[0])", item["n"])
                     faces.append(item["face"])
+                if what == "wander":                # had the camera seen anything by then?
+                    item["quiet"], item["stopped"] = beat.quiet(t_ms), going is False
                 db.add_event(conn, sid, t_ms, what, json.dumps(item))
             if tapping and not tap_started:
                 tap_started.append(t_ms)        # gaze from here on is hunting, not reading
@@ -1442,6 +1488,7 @@ def main():
                 if cap is not None:
                     v = json.loads(spoken)
                     eyes.voice(t_ms, v["x"] + off_x, v["y"] - float(sy or 0) + off_y, v["par"])
+                    said.append((t_ms, v["x"], v["y"], v["word"], v["par"]))
                     if v["par"] != part_now:         # a paragraph is finished: were the eyes there?
                         judge_part()
                         part_now = v["par"]
@@ -1491,6 +1538,8 @@ def main():
                 # map describes a page that is no longer on screen.
                 page_href = href
                 part_now, part_from = None, len(eyes.pairs)
+                beat.rest(t_ms); looks.clear(); said.clear()
+                going = None
                 layout_seen = 0
                 new_map = read_word_map(browser)   # re-installs the scroller
                 word_offset += len(word_map)
@@ -1507,52 +1556,34 @@ def main():
             if tts != tts_state:        # read-along toggled / speed changed
                 tts_state = tts
                 db.add_event(conn, sid, t_ms, "tts", tts)
-            # ATTENTION, measured RELATIVE to this reader's own
-            # baseline. An absolute threshold is wrong here: replaying
-            # the recorded sessions, on-text rate is only ~35% even
-            # while reading normally (words are small, webcam gaze is
-            # coarse), so any fixed cutoff flagged 83-100% of every
-            # session as distracted. Comparing the last ~10 s to the
-            # last ~100 s of the SAME session flags 2-15% instead --
-            # drops relative to how this person reads today.
-            span = (on_text[-1][0] - on_text[0][0]) if len(on_text) > 1 else 0
-            base_span = ((on_text_base[-1][0] - on_text_base[0][0])
-                         if len(on_text_base) > 1 else 0)
-            # Only judge attention when the reader is present, the
-            # windows are actually full, they have had a moment to
-            # settle after looking away, and we have not just
-            # changed state. Then require the new reading to PERSIST
-            # for HOLD_MS before acting: a 12 s sustained drop is a
-            # drifting reader, a 3 s one is a glance at the clock.
-            # Tuned by replaying her real sessions: this took the
-            # note-taking session from 51 state changes / 27.6% of the
-            # session dimmed to 9 changes / 13.5%.
-            # With the voice on there is a better question, one that needs no dots:
-            # are the eyes moving with it (follow.py)? The old rule is for silent reading.
-            voice_on = json.loads(tts_state or "{}").get("on")
-            want, why, hold = None, "", HOLD_MS
+            # ATTENTION. With the voice on: are the eyes moving with it (follow.py)? In silence: are
+            # they going through the lines (rhythm.py)? Neither needs the dots. The rule before this one
+            # asked whether the eyes were "on a word" more or less often than usual, and in one
+            # real reading it called a screen full of code a lack of attention.
+            # A reader who has just looked away gets a moment to find the place again.
+            voice_on = bool(json.loads(tts_state or "{}").get("on"))
+            if cap is not None:
+                look_for_lines(t_ms, not voice_on)
+            want, why, hold, place = None, "", 6_000, None
             if not away_state and t_ms - back_at > SETTLE_MS and t_ms - last_flip > COOLDOWN_MS:
                 if voice_on:
                     step = eyes.in_step(t_ms)
-                    if step is not None:
+                    if step is not None:                 # the window is already 20 s long
                         want = "low" if step < follow.LOST else "ok" if step >= follow.IN_STEP else attention
-                        why, hold = f"in step {step:.2f}", 6_000          # the window is already 20 s long
-                elif span > 8_000 and base_span > 60_000 and len(on_text) >= 60:
-                    base = sum(h for _, h in on_text_base) / len(on_text_base)
-                    cur = sum(h for _, h in on_text) / len(on_text)
-                    if base > 0.02:
-                        want = ("low" if cur < 0.55 * base else
-                                "ok" if cur > 0.80 * base else attention)
-                        why = f"now {cur:.2f} vs base {base:.2f}"
+                        why = f"in step {step:.2f}"
+                elif going is not None:                  # the evidence is already about ten seconds long
+                    want, why, hold = "ok" if going else "low", "lines", 0
             if why:
                 if want != att_cand:
                     att_cand, att_cand_since = want, t_ms
                 elif want != attention and t_ms - (att_cand_since or t_ms) > hold:
                     attention = want
                     last_flip = t_ms
+                    if voice_on and want == "low" and part_now is not None:      # perhaps already in the paragraph before
+                        place = left_at([w for w in said if w[0] > t_ms - 60_000])
                     browser.execute_script(
-                        "window.setAttention && window.setAttention(arguments[0]);",
-                        attention)
+                        "window.setAttention && window.setAttention(arguments[0], arguments[1]);",
+                        attention, place)
                     db.add_event(conn, sid, t_ms, "attention", f"{attention} ({why})")
             if marks != marks_state:    # reader marked/annotated a passage
                 marks_state = marks
@@ -1604,8 +1635,7 @@ def main():
                     except Exception:
                         pass
                     db.add_event(conn, sid, t_ms, "presence", f"back after {(t_ms-(away_since or t_ms))/1000:.1f}s")
-                    on_text.clear()          # the last 10 s were spent writing, not reading
-                    back_at = t_ms           # and give them a moment to find their place
+                    back_at = t_ms           # give them a moment to find their place
                 away_since = None
                 strain.add({**f, "t": t_ms})
                 gaze_x = gaze_y = wi = None
@@ -1614,6 +1644,7 @@ def main():
                         seen = calibrate.look(mapping, f) if mapping else None
                         if eyes.eye(t_ms, f["norm_x"], f["norm_y"], f["ear"], seen) and seen is not None:
                             now_at = steady(t_ms, seen)       # through a blink, the last place counts
+                        beat.eye(t_ms, f["norm_x"], f["ear"])
                     if n_frames % 5 == 1:
                         poll_page(t_ms)
                         eyes.step(t_ms)
@@ -1624,11 +1655,8 @@ def main():
                         wi = word_index.at(gaze_x, gaze_y, scroll_y, off_x, off_y)
                     if wi is not None:
                         wi += word_offset
-                    if gaze is not None:             # not knowing where is not the same as "away"
-                        hit = 1 if wi is not None else 0
-                        on_text.append((t_ms, hit)); on_text_base.append((t_ms, hit))
-                    while on_text and t_ms - on_text[0][0] > WIN_MS: on_text.popleft()
-                    while on_text_base and t_ms - on_text_base[0][0] > BASE_MS: on_text_base.popleft()
+                    if gaze is not None:
+                        looks.append((t_ms, gaze_y - off_y + scroll_y))
                 writer.add(t_ms, 1, f["norm_x"], f["norm_y"], gaze_x, gaze_y,
                            f["eye_span"], f["frown"], f["ear"],
                            scroll_y if f["norm_x"] is not None else None, wi,
@@ -1680,6 +1708,10 @@ def main():
             followed = follow.save(conn, sid, eyes, t_last[0])
             if followed is not None:
                 print(f"your eyes were with the voice {followed:.0%} of the time")
+        beat.rest(t_last[0])
+        for a, b in beat.stops:
+            db.add_event(conn, sid, a, "stop", json.dumps({"s": round((b - a) / 1000, 1), "say": stopped_at.get(a, "")}))
+        rhythm.save(conn, sid, beat, t_last[0])
         flags = db.flag_data_quality(conn, sid)
         if flags:
             print(f"WARNING: this session is flagged {flags} -- its word-level data "
@@ -1737,7 +1769,7 @@ def main():
 
     try:
         from recorder import progress
-        prof_path = progress.build(uid)
+        prof_path = progress.build(uid, look_back=0)     # older readings wait for the app: "saved" should not
         if prof_path:
             print(f"your reading profile updated: {prof_path}")
     except Exception as e:
@@ -1752,7 +1784,9 @@ def main():
         "tracking": None if cap is None else "good" if eyes_done["level"] == "good" and not flags else "poor",
         "eyes": eyes_done and {"off": eyes_done["px"] and dots.in_words(eyes_done["px"], line_height(resolve_text.prefs)),
                                "level": eyes_done["level"], "why": eyes_done["why"]},
-        "followed": followed}))
+        "followed": followed,
+        "parked": [t for t in (json.loads(v).get("thought") for v, in conn.execute(
+            "SELECT value FROM events WHERE session_id = ? AND kind = 'wander' ORDER BY t_ms", (sid,))) if t]}))
     print("history for this user:")
     for row in db.user_progress(conn, uid):
         # a session that captured no frames has NULL summary stats; formatting

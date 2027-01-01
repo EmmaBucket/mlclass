@@ -122,6 +122,7 @@ footer > div { max-width:1080px; margin:0 auto; display:flex; align-items:center
 #done { max-width:620px; margin:9vh auto 0; } #done h1 { font-size:36px; margin-bottom:8px; } #done h2 { margin-top:34px; }
 .quality { display:flex; gap:12px; align-items:flex-start; margin:22px 0 0; padding:14px 16px; border-radius:14px; background:var(--sunken); }
 .quality.good .ic { color:var(--ok); }
+.parked { margin:22px 0 0; padding:14px 18px; border-radius:14px; border:1.5px solid var(--accent); } .parked b { font-weight:600; } .parked p { margin:6px 0 0; font-size:18px; }
 .row { display:flex; flex-wrap:wrap; align-items:center; gap:14px; margin-top:36px; }
 dialog { border:0; border-radius:18px; padding:28px 30px; width:min(480px,92vw); background:var(--surface); color:var(--ink); box-shadow:0 12px 40px rgba(0,0,0,.28); }
 dialog::backdrop { background:rgba(28,27,25,.45); }
@@ -221,6 +222,7 @@ dialog ul { padding-left:20px; margin:6px 0 16px; } dialog .tick { align-items:f
   <div id="done" hidden>
     <h1 id="donetitle"></h1>
     <div class="hint" id="doneline"></div>
+    <div class="parked" id="parked" hidden></div>
     <div class="quality" id="quality"></div>
     <h2>How hard was that to read?</h2>
     <div class="chips" id="hard"></div>
@@ -457,6 +459,8 @@ function finish(r){
   const min = Math.round(r.seconds / 60), notes = r.notes ? (r.notes === 1 ? "1 note" : r.notes + " notes") + " saved. " : "";
   $("donetitle").textContent = r.test ? "Thank you, that’s the test done" : min < 1 ? "Saved" : min === 1 ? "A minute of reading, saved" : min + " minutes of reading, saved";
   $("doneline").textContent = notes + (r.notes ? "“My notes” turns them into a page you can print." : "");
+  const kept = r.parked || [];
+  $("parked").hidden = !kept.length; $("parked").replaceChildren(el("b", {textContent:"Parked while you read"}), ...kept.map(t => el("p", {textContent:t})));
   // when testing, the next thing is usually the next person
   $("nextperson").className = r.test ? "go" : "link"; $("again").className = r.test ? "link" : "go";
   $("nextperson").style.order = r.test ? -1 : 0;

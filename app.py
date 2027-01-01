@@ -412,8 +412,20 @@ def handler(home):
     return Handler
 
 
+def catch_up():
+    """Readings from before the line rhythm was measured: work theirs out while nobody is waiting for it."""
+    try:
+        from recorder import rhythm
+        conn = db.connect(DB_PATH)
+        for uid, *_ in db.list_users(conn):
+            rhythm.backfill(conn, uid)
+    except Exception:
+        traceback.print_exc()
+
+
 def main():
     home = Home()
+    threading.Thread(target=catch_up, daemon=True).start()
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler(home))
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
