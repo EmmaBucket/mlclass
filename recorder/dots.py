@@ -44,7 +44,7 @@ TOP, BOTTOM, EDGE = .09, .91, .08
 CHECKS = {"full": ((.25, .20), (.80, .30), (.50, .47), (.14, .63), (.86, .72), (.44, .84)),      # share of the lines, of the height
           "short": ((.25, .22), (.80, .45), (.14, .56), (.60, .80))}
 SETTLE_S, HOLD_S = .35, .85     # the eyes land a little after the dot does
-GOOD = 150                      # px, both directions together; and within two lines. Only this may teach the word model
+GOOD = 150                      # px, both directions together; and within two lines. Only such a reading counts for the reader's pace
 ROUGH = (2.5, 4.5)              # up to this many words and lines off, it still shows which part is being read
 WORD_PX = 95                    # about one word of the reading page, to say "off by" in words
 STEP = 20                       # ms between two points of the path

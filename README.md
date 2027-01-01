@@ -43,7 +43,7 @@ web page / text file
                                ──► notes_pdf.py (study sheets)
 ```
 
-**The difficulty model.** Trained first on the [GECO corpus](https://expsy.ugent.be/downloads/geco/) (Ghent Eye-Tracking Corpus: 19 readers, 534,000 words, lab eye-tracker). A word's predicted difficulty comes from its length and corpus frequency — the two effects that replicate across every reader, including me. After enough well-calibrated sessions, the model is refit on *your* dwell data and blended with the population model using shrinkage (`weight = n / (n + 3000)`), so it slides from "general reader" to "you" as evidence accumulates, and never jumps.
+**The difficulty model.** Trained first on the [GECO corpus](https://expsy.ugent.be/downloads/geco/) (Ghent Eye-Tracking Corpus: 19 readers, 534,000 words, lab eye-tracker). A word's predicted difficulty comes from its length and corpus frequency — the two effects that replicate across every reader, including me. After 15 tapped words, a second model is fitted on *your* taps and blended with the population model using shrinkage (`weight = taps / (taps + 40)`), so it slides from "general reader" to "you" as evidence accumulates, and never jumps. The camera used to teach it too, and no longer does: with the recorded gaze moved 3 to 6 lines away, the model "learned" the same pattern, so it had not come from the words being read.
 
 **The attention rule.** Compares the last ~10 s of gaze-on-text to the last ~100 s of the *same session*. An absolute threshold was tried first and flagged 83–100 % of every session as distracted — on-text rate is only ~35 % even while reading normally, because words are small and webcam gaze is coarse. Thresholds on physiological signals must be relative to the person and the moment.
 
@@ -115,7 +115,7 @@ Tap any word for its syllables, its sound and its meaning (from the Mac's own di
 - the word gets a dotted underline in every chapter, once per paragraph, and is listed under **Words to know first** before the chapter starts;
 - it fades after three sessions of reading past it without a tap, or as soon as you press **I know this one**;
 - a part you marked "lost it" or "partly" carries a note the next time you open that text;
-- after 15 tapped words, the word-difficulty model starts learning from them too.
+- after 15 tapped words, the word-difficulty model starts learning from them. Nothing else teaches it.
 
 Taps are used because they are exact; the camera is off by about three lines of text, too coarse to say *which word* was hard. The author's text is never rewritten: in one study, readers with dyslexia found texts easier when they could [ask for a simpler word](https://www.changedyslexia.org/publications/pdfs/2013-W4A-DysWebxia%20More%20Accessible%20Text.pdf), while [automatic replacement did not improve readability](https://rd.springer.com/content/pdf/10.1007/978-3-642-40498-6_15.pdf).
 
@@ -185,6 +185,10 @@ Both are off until you switch them on, on the home page or under **Aa**. With bo
 
 A picture keeps the width it had on the original page, in every mode, text size and theme. Portraits, icons and covers of other articles are left out: one blog post had 25 of those and not a single figure of its own.
 
+### Tables stay tables
+
+Tables on a web page used to be dropped without a word; now their rows and columns are kept, and so are small headings and lists of definitions. A table looks the same in every mode and is skipped when the page is read aloud. Its words can be tapped and highlighted like any other. Menus, info boxes and pages that only use a table for their layout are not turned into tables. Markdown files can contain tables too. A link is fetched fresh each time it is opened, so older texts get their tables the next time.
+
 ### What the page took from your reading
 
 Press **?** on the page for a list of what came from you, and what each thing changed in this text: your layout, your pace, the words you tapped, the parts that slipped away last time. The word model is compared with an average reader's on the same text, so "learned from you" never sounds like more than it did. On all 17 texts tried so far it changed nothing: longer and rarer words are harder for everyone, in the same order. What does change the page is what you set, what you tap, and how fast you read.
@@ -235,7 +239,7 @@ recorder/
   features.py      iris → gaze, blink (EAR), lean-in, frown from MediaPipe landmarks
   calibrate.py     iris → screen: learned from the dot, tested on dots it has not seen
   db.py            SQLite schema (users, sessions, samples, words, events, notes, checks, settings)
-  personalize.py   per-reader difficulty model with shrinkage toward the GECO prior
+  personalize.py   per-reader difficulty model from tapped words, with shrinkage toward the GECO prior
   follow.py        are the eyes with the voice? needs no dots
   struggle.py      which parts were hard work, and whether the face may help to tell
   fit.py, fit.html Find my fit: a short test of three spacings

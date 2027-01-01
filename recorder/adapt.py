@@ -351,6 +351,20 @@ def _protect_math(par):
     return _MATH_RE.sub(grab, par), store
 
 
+_RULE = re.compile(r"^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?$")
+
+
+def read_table(par):
+    """A markdown table -> (caption, heading cells, [rows]), or None if this is not one."""
+    lines = [l.strip() for l in par.strip().split("\n")]
+    at = next((i for i, l in enumerate(lines) if i and "|" in lines[i - 1] and _RULE.match(l)), None)
+    if at is None or not all("|" in l for l in lines[at + 1:]):
+        return None
+    cells = lambda l: [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", re.sub(r"^\||(?<!\\)\|$", "", l))]  # noqa: E731
+    head, rows = cells(lines[at - 1]), [cells(l) for l in lines[at + 1:]]
+    return " ".join(lines[:at - 1]), head, [(r + [""] * len(head))[:len(head)] for r in rows]
+
+
 def _from_you(model, prefs, wpm, tapped, earlier, spaces, moved, swapped):
     """What this page took from the reader, and what each thing changed HERE. The word model is
     compared with an average reader's on the same text, so that "learned" never sounds like
@@ -369,11 +383,9 @@ def _from_you(model, prefs, wpm, tapped, earlier, spaces, moved, swapped):
     if not model:
         rows.append(("Hard words", "Expected as for an average reader, until you have tapped 15 words for help."))
     else:
-        how = [many(model["taps"], "word you tapped", "words you tapped")] if model.get("taps") else []
-        how += [f"{model['n_words']:,} words followed by the camera"] if model.get("n_words") else []
         did = [f"moved {many(moved, 'breathing space', 'breathing spaces')}"] if moved else []
         did += [f"changed {many(swapped, 'word', 'words')} in the list"] if swapped else []
-        rows.append(("Hard words", f"{model['weight_you']:.0%} learned from you ({' and '.join(how)}). In this text that "
+        rows.append(("Hard words", f"{model['weight_you']:.0%} learned from the {many(model['taps'], 'word', 'words')} you tapped. In this text that "
                      + (" and ".join(did) + "." if did else "changed nothing yet, compared with an average reader.")))
     rows.append(("Breathing spaces", f"{many(spaces, 'extra space', 'extra spaces')} in long, heavy paragraphs. Only Comfort shows them." if spaces else
                  "None needed: no paragraph here is long and heavy enough."))
@@ -513,6 +525,16 @@ figure.fig img.plate { background:var(--fig-plate); padding:8px; border-radius:8
 figure.fig figcaption { font:15px/1.5 var(--ui); letter-spacing:0; word-spacing:0; color:var(--ink-muted); margin:8px auto 0; max-width:var(--w,760px); }
 body.notes-open, body.text-open { --side:336px; }
 @media (max-width:820px) { body.notes-open, body.text-open { --side:0px; } }
+
+/* Tables, like pictures, look the same in every mode. Only for really large text do they grow
+   along, because they have to be read. One that is too wide scrolls by itself. */
+#text .tbl { width:calc(100vw - var(--side,0px) - 48px); margin:26px 0 30px 50%; transform:translateX(-50%); overflow-x:auto; }
+.tbl table { margin:0 auto; max-width:760px; border-collapse:collapse; text-align:left; color:var(--ink);
+             font:max(18px, calc(var(--size) * .75))/1.5 var(--ui); letter-spacing:0; word-spacing:0; font-variant-numeric:tabular-nums; }
+.tbl caption { caption-side:top; text-align:left; padding:0 14px 10px; font-size:16px; color:var(--ink-muted); }
+.tbl th, .tbl td { padding:9px 14px; vertical-align:top; border-bottom:1px solid var(--line); }
+.tbl th { font-weight:600; } .tbl thead th { border-bottom:2px solid var(--line-strong); vertical-align:bottom; }
+.tbl td span[data-w]:not(.math):not(.codeword), .tbl th span[data-w]:not(.math):not(.codeword) { cursor:help; }
 
 /* next chapter */
 #next { display:block; margin:40px auto 80px; max-width:var(--measure); padding:16px 20px;
@@ -2036,9 +2058,12 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
     # ADAPTIVE THRESHOLD: "hard" is the hardest ~12% of THIS document's words, not
     # everything over a fixed score. The words themselves are never marked; they
     # decide how soon a long paragraph gets a breathing space (see _steps).
-    prose_words = []
+    prose_words, table_words = [], []
     for par in paragraphs:
-        if par.lstrip().startswith("```"):
+        if par.lstrip().startswith("```") or re.match(r"\s*!\[[^\]]*\]\(", par):
+            continue
+        if read_table(par):
+            table_words += re.sub(r"[*`|]", " ", par).split()
             continue
         prose_words += [w for w in re.sub(r"[*`#]", "", par).split()]
     scores = sorted(hardness(w, model) for w in prose_words if len(w) > 2) or [0.6, 0.75]
@@ -2046,7 +2071,7 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
     cut_hard = scores[int((1 - d) * (len(scores) - 1))]
 
     if not test:                         # the test passage gets no help: it is the measurement
-        for w in {_words.clean(w) for w in prose_words}:
+        for w in {_words.clean(w) for w in prose_words + table_words}:
             g = _words.define(w)
             base = g["base"] if g else w
             if g or base in memory["own"]:
@@ -2064,6 +2089,24 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
 
     widx = 0
     body = []
+
+    def cell(text):
+        """The words of a table cell, each in its own span, so they can be tapped and highlighted."""
+        nonlocal widx
+        out = []
+        text, maths = _protect_math(text)
+        for w, style in _tokenize(text):
+            sent = _SENT_RE.match(w)
+            if sent:
+                frag, spoken = render_math(maths[int(sent.group(2))][0])
+                out.append(f'<span data-w="{widx}" class="math" data-say="{html.escape(spoken, quote=True)}">'
+                           f"{html.escape(sent.group(1))}{frag}{html.escape(sent.group(3))}</span>")
+            else:
+                w = w if style == "codeword" else w.strip("*`") or w
+                out.append(f'<span data-w="{widx}"' + (f' class="{style}"' if style else "") + f">{html.escape(w)}</span>")
+            widx += 1
+        return " ".join(out)
+
     for par in paragraphs:
         # CODE AND OUTPUT: never restyled, never re-spaced, never read aloud.
         # Code is not prose -- letter-spacing and word-wrapping destroy its
@@ -2076,6 +2119,18 @@ def build_page(text_path, out_dir, wpm=135, model=None, profile="comfort",
                 rendered.append(f'<span data-w="{widx}" class="cl">{html.escape(line)}</span>')
                 widx += 1
             body.append("<pre class='code'><code>" + "".join(rendered) + "</code></pre>")   # each line is its own block
+            continue
+        # TABLES: the author's rows and columns, never read aloud
+        table = read_table(par)
+        if table:
+            caption, head, rows = table
+            side = not head[0] and any(head)               # an empty corner: the first column names the rows
+            t = "<div class='tbl' tabindex='0' role='region' aria-label='Table'><table>"
+            t += f"<caption>{cell(caption)}</caption>" if caption else ""
+            t += "<thead><tr>" + "".join(f"<th scope='col'>{cell(c)}</th>" if c else "<td></td>" for c in head) + "</tr></thead>" if any(head) else ""
+            body.append(t + "<tbody>" + "".join("<tr>" + "".join(
+                f"<th scope='row'>{cell(c)}</th>" if side and not i and c else f"<td>{cell(c)}</td>" for i, c in enumerate(r)) + "</tr>"
+                for r in rows) + "</tbody></table></div>")
             continue
         # (this used to strip # and ** as "noise" -- that was the bug that made
         # the adaptive page lose every heading and every bolded term)

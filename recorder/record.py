@@ -558,6 +558,42 @@ def picture_line(a):
     return f"![{alt}]({a['src']})" + (f"{{w={w}}}" if w and w >= SMALL else "")
 
 
+_FURNITURE = re.compile(r"(?:^|[\s_-])(?:infobox|navbox|sidebar|metadata|[a-z]*mbox|toc|highlighttable|rouge-table)", re.I)
+
+
+def table_lines(rows, caption=""):
+    """A table of a page -> lines for the text file, as markdown writes tables, or "" if it only arranges the page.
+    rows: [[(text, columns wide, rows high, is it a heading), ...], ...]."""
+    grid, heads, hang = [], [], {}                         # hang: column -> how many more rows a tall cell covers
+    for r in rows:
+        line, head, cells = [], [], list(r)
+        while cells or hang.get(len(line)):
+            if hang.get(len(line)):
+                hang[len(line)] -= 1
+                line.append("")
+                continue
+            text, wide, high, is_head = cells.pop(0)
+            for i in range(max(1, min(int(wide), 50))):
+                if int(high) > 1:
+                    hang[len(line)] = int(high) - 1
+                line.append("" if i else " ".join(text.split()).replace("|", "\\|"))
+            head.append(bool(is_head) or not text.strip())
+        if any(line):
+            grid.append(line)
+            heads.append(all(head))
+    if len(grid) > 2 and heads[0] and sum(map(bool, grid[0])) == 1 < len(grid[0]) and grid[0][0]:
+        caption = caption or grid[0][0]                    # one heading across the whole table is its title
+        del grid[0], heads[0]
+    wide = max(map(len, grid), default=0)
+    full = [c for line in grid for c in line if c]
+    if len(grid) < 2 or wide < 2 or len(full) < .4 * wide * len(grid) or max(len(c.split()) for c in full) > 80:
+        return ""
+    if not heads[0]:
+        grid.insert(0, [""] * wide)
+    row = lambda line: "| " + " | ".join(line + [""] * (wide - len(line))) + " |"  # noqa: E731
+    return "\n".join(([" ".join(caption.split())] if caption.strip() else []) + [row(grid[0]), "|" + " --- |" * wide, *map(row, grid[1:])])
+
+
 def fetch_article_text(url):
     """Pull the readable text out of a web page: headings, paragraphs, list
     items -- skipping script/style/nav chrome. Deliberately simple (stdlib
@@ -566,15 +602,52 @@ def fetch_article_text(url):
     from html.parser import HTMLParser
 
     class Grab(HTMLParser):
-        KEEP = {"p", "h1", "h2", "h3", "li", "figcaption"}
+        KEEP = {"p", "h1", "h2", "h3", "h4", "li", "dt", "dd", "figcaption"}
         CODE = {"pre"}                      # code and console output: keep verbatim
         SKIP = {"script", "style", "nav", "footer", "header", "aside"}
         EMPH = {"strong": "**", "b": "**", "em": "*", "i": "*", "code": "`"}
-        LEVEL = {"h1": "# ", "h2": "## ", "h3": "### "}
+        LEVEL = {"h1": "# ", "h2": "## ", "h3": "### ", "h4": "### "}
 
         def __init__(self):
             super().__init__(convert_charrefs=True)
             self.blocks, self.buf, self.keeping, self.skipping = [], [], 0, 0
+            self.tables = []                # the ones we are inside of, innermost last
+
+        def cell_done(self):
+            t = self.tables[-1]
+            if t["cell"]:
+                tag, text, wide, high = t["cell"]
+                if tag == "caption": t["caption"] = "".join(text)
+                else:
+                    if not t["rows"]: t["rows"].append([])
+                    t["rows"][-1].append(("".join(text), wide, high, tag == "th"))
+            t["cell"] = None
+
+        def in_table(self, tag, a):
+            """Notes what a table holds while its text is also read the normal way, because only at
+            its end is it clear whether it is a table or a page arranged with one."""
+            if tag == "table":
+                for t in self.tables: t["data"] = False            # a table with a table in it arranges the page
+                data = not (_FURNITURE.search(a.get("class") or "") or a.get("role") in ("presentation", "none") or "hidden" in a)
+                self.tables.append({"rows": [], "cell": None, "caption": "", "data": data, "at": len(self.blocks), "buf": len(self.buf)})
+            elif not self.tables: return
+            elif tag == "tr":
+                self.cell_done(); self.tables[-1]["rows"].append([])
+            elif tag in ("td", "th", "caption"):
+                self.cell_done()
+                n = [int(m.group()) if (m := re.match(r"\d+", a.get(k) or "")) else 1 for k in ("colspan", "rowspan")]
+                self.tables[-1]["cell"] = (tag, [], *n)
+            elif tag == "pre": self.tables[-1]["data"] = False     # code with line numbers
+            elif self.tables[-1]["cell"] and tag in ("p", "br", "li", "div"): self.tables[-1]["cell"][1].append(" ")
+            elif self.tables[-1]["cell"] and tag in self.EMPH: self.tables[-1]["cell"][1].append(" " + self.EMPH[tag])
+
+        def table_done(self):
+            self.cell_done()
+            t = self.tables.pop()
+            lines = table_lines(t["rows"], t["caption"]) if t["data"] else ""
+            if lines:                       # its cells are in it, so not once more as loose lines
+                self.blocks[t["at"]:] = [lines] + [b for b in self.blocks[t["at"]:] if b.startswith("![")]
+                del self.buf[t["buf"]:]
 
         def handle_starttag(self, tag, attrs):
             if tag == "img" and not self.skipping:
@@ -583,6 +656,7 @@ def fetch_article_text(url):
                 if line:
                     self.blocks.append(line)
                 return
+            if not self.skipping: self.in_table(tag, dict(attrs))
             if tag in self.SKIP: self.skipping += 1
             elif tag in self.CODE and not self.skipping:
                 self.in_code = True; self.buf = []
@@ -597,6 +671,10 @@ def fetch_article_text(url):
 
         def handle_endtag(self, tag):
             if tag == "img": return
+            if self.tables and not self.skipping:
+                if tag == "table": self.table_done(); return
+                if tag in ("td", "th", "caption", "tr"): self.cell_done()
+                elif self.tables[-1]["cell"] and tag in self.EMPH: self.tables[-1]["cell"][1].append(self.EMPH[tag] + " ")
             if tag in self.SKIP: self.skipping = max(0, self.skipping - 1)
             elif tag in self.CODE and getattr(self, "in_code", False):
                 self.in_code = False
@@ -616,12 +694,16 @@ def fetch_article_text(url):
                 if tag == "figcaption":             # belongs to the picture above it: same block, next line
                     if text and self.blocks and re.match(r"!\[[^\n]*$", self.blocks[-1]):
                         self.blocks[-1] += "\n" + text
-                elif len(text.split()) >= 3 or getattr(self, "level", ""):
+                elif tag == "dt" and text:          # the word a definition list explains, however short
+                    self.blocks.append("**" + text.replace("*", "").strip() + "**")
+                elif len(text.split()) >= 3 or (getattr(self, "level", "") and text):
                     self.blocks.append(getattr(self, "level", "") + text)
                 self.buf = []
                 self.level = ""
 
         def handle_data(self, data):
+            if self.tables and self.tables[-1]["cell"] and not self.skipping:
+                self.tables[-1]["cell"][1].append(data)
             if getattr(self, "in_code", False) and not self.skipping:
                 self.buf.append(data)                       # whitespace matters here
             elif self.keeping and not self.skipping:
@@ -657,12 +739,13 @@ def fetch_article_text(url):
               for (const n of el.childNodes){
                 if (n.nodeType === 3) out += n.nodeValue;
                 else if (n.nodeType === 1){
-                  const inner = markup(n).trim();
+                  const inner = markup(n).trim(), t = n.tagName;
+                  if (t === 'BR') out += ' ';
                   if (!inner) continue;
-                  const t = n.tagName;
                   if (t === 'STRONG' || t === 'B') out += ' **' + inner + '** ';
                   else if (t === 'EM' || t === 'I') out += ' *' + inner + '* ';
                   else if (t === 'CODE') out += ' `' + inner + '` ';
+                  else if (/^(P|DIV|LI)$/.test(t)) out += ' ' + inner + ' ';
                   else out += markup(n);
                 }
               }
@@ -671,7 +754,13 @@ def fetch_article_text(url):
             const drawn = (el) => { const b = el.getBoundingClientRect(), s = getComputedStyle(el);      // a figure, or decoration?
               return s.visibility !== 'hidden' && s.display !== 'none' && !(Math.max(b.width, b.height) < SMALL_PX && el.complete)
                 && !/\\b(avatar|logo|icon)$/i.test(el.alt || ''); };
-            const blocks = [...document.querySelectorAll('p, h1, h2, h3, li, pre, img, figcaption')]
+            // a real table, or a page arranged with one? (table_lines judges the rest)
+            const cells = (t) => [...t.rows].map(r => [...r.cells].map(c => [markup(c).replace(/\\s+/g, ' ').trim(), c.colSpan, c.rowSpan, c.tagName === 'TH']));
+            const isData = (t) => !/FURNITURE/i.test(t.className) && !/^(presentation|none)$/.test(t.getAttribute('role') || '') && !t.querySelector('table, pre')
+                && t.getBoundingClientRect().width > 0 && t.rows.length > 1 && [...t.rows].some(r => r.cells.length > 1) && !cells(t).flat().some(c => c[0].split(' ').length > 80);
+            const data = new Set([...document.querySelectorAll('table')].filter(isData));
+            const blocks = [...document.querySelectorAll('p, h1, h2, h3, h4, li, dt, dd, pre, img, figcaption, table')]
+              .filter(el => el.tagName === 'TABLE' ? data.has(el) : el.tagName === 'IMG' || !data.has(el.closest('table')))
               .filter(el => !el.closest('nav, footer, aside, header'))
               .filter(el => !(el.tagName !== 'PRE' && el.closest('pre')))
               .filter(el => el.tagName !== 'IMG' || drawn(el))
@@ -680,18 +769,22 @@ def fetch_article_text(url):
                 if (el.tagName === 'IMG')            // plots, diagrams, figures
                   return '![' + (el.alt || '').replace(/[\\[\\]\\s]+/g, ' ').trim() + '](' + el.src + ')'
                        + (el.getBoundingClientRect().width >= SMALL_PX ? '{w=' + Math.round(el.getBoundingClientRect().width) + '}' : '');
+                if (el.tagName === 'TABLE') return 'TABLE ' + JSON.stringify([cells(el), el.caption ? el.caption.innerText : '']);
+                if (el.tagName === 'DT') return '**' + el.innerText.replace(/[*\\s]+/g, ' ').trim() + '**';
                 if (el.tagName === 'FIGCAPTION') return 'CAPTION ' + markup(el).replace(/\\s+/g, ' ').trim();
                 if (el.tagName === 'PRE')
                   return '```\\n' + el.innerText.replace(/\\s+$/, '') + '\\n```';
                 const txt = markup(el).replace(/\\s+/g, ' ').trim();
-                const level = {H1: '# ', H2: '## ', H3: '### '}[el.tagName] || '';
+                const level = {H1: '# ', H2: '## ', H3: '### ', H4: '### '}[el.tagName] || '';
                 return level + txt;
               })
-              .filter(t => t.startsWith('```') || t.startsWith('#') || t.startsWith('![')
+              .filter(t => t.startsWith('```') || t.startsWith('#') || t.startsWith('![') || t.startsWith('TABLE ') || /^[*]{2}[^*]+[*]{2}$/.test(t)
                            || t.split(' ').length >= 3);
             const n = document.querySelector('link[rel=next], a.navigation-next, a[rel=next]');
             return [blocks, n ? n.href : null];
-        """.replace("SMALL_PX", str(SMALL)))
+        """.replace("SMALL_PX", str(SMALL)).replace("FURNITURE", _FURNITURE.pattern))
+        blocks = [table_lines(*json.loads(b[6:])) if b.startswith("TABLE ") else b for b in blocks]
+        blocks = [b for b in blocks if b]
         for i in range(len(blocks) - 1, 0, -1):            # a caption goes into its picture's block, on the next line
             if blocks[i].startswith("CAPTION "):
                 if blocks[i - 1].startswith("![") and len(blocks[i]) > 8:
@@ -1084,7 +1177,7 @@ class WordIndex:
 
 
 # ---------------------------------------------------------------------- main
-RECORDER_VERSION = "v35: a shorter dot if you want it, pictures as their author made them, and missed parts explained"
+RECORDER_VERSION = "v36: tables and small headings kept from web pages, and only tapped words teach the word model"
 
 
 def main():
@@ -1126,9 +1219,9 @@ def main():
           f"hardest {resolve_text.density:.0%} of words set the pace of the breaks")
     if resolve_text.model:
         print(f"word difficulty: {resolve_text.model['weight_you']:.0%} learned from "
-              f"your own reading ({resolve_text.model['n_words']:,} words)")
+              f"the {resolve_text.model['taps']} words you tapped")
     else:
-        print("word difficulty: general model (not personalised yet)")
+        print("word difficulty: general model (yours starts at 15 tapped words)")
     try:
         url, text_name = resolve_text(cfg)
     except CannotRead:
@@ -1630,8 +1723,7 @@ def main():
         from recorder import personalize
         m = personalize.fit(uid, DB_PATH, verbose=False)
         if m:
-            print(f"personal model updated: {m['weight_you']:.0%} you "
-                  f"({m['n_words']:,} words, {m['sessions']} sessions)")
+            print(f"personal model updated: {m['weight_you']:.0%} you ({m['taps']} tapped words)")
     except Exception as e:
         print(f"(could not update personal model: {e})")
 
@@ -1656,7 +1748,7 @@ def main():
                or [None])[0] or n_frames / max(fps, 1e-9)
     tell_home("saved", json.dumps({
         "sid": sid, "seconds": round(seconds), "notes": n_notes, "test": bool(cfg.get("test")),
-        # the same rule personalize.py uses to decide what it may learn from
+        # good: exact enough to measure the reader's pace
         "tracking": None if cap is None else "good" if eyes_done["level"] == "good" and not flags else "poor",
         "eyes": eyes_done and {"off": eyes_done["px"] and dots.in_words(eyes_done["px"], line_height(resolve_text.prefs)),
                                "level": eyes_done["level"], "why": eyes_done["why"]},

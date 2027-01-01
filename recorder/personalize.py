@@ -1,26 +1,24 @@
 """
-Teach the page which words are hard FOR THIS READER.
+Teach the page which words are hard FOR THIS READER, from the words they tap.
 
-Until now every reader got the same GECO population model (word length up,
-frequency down, fitted on 19 strangers). This file re-fits that model on the
-reader's OWN recorded sessions and blends the two.
+Everyone starts with the same GECO population model (word length up, frequency down,
+fitted on 19 strangers). Tapping a word for its meaning says exactly which word was hard,
+and that pulls the model toward this reader (see words.py). The blend is a real
+statistical idea called shrinkage:
 
-The blend is the important part, and it is a real statistical idea called
-shrinkage: with 200 of your own words the population model should still
-dominate, with 20,000 yours should. So
-
-    weight_you = n_your_words / (n_your_words + PRIOR_STRENGTH)
+    weight_you = taps / (taps + 40)
     coef = weight_you * your_coef + (1 - weight_you) * geco_coef
 
-With no data you get exactly the population model; with lots you get almost
-entirely yourself; in between you slide across smoothly and never fall off a
-cliff. (PRIOR_STRENGTH = 3000 words ~= two good sessions to reach 50/50.)
+With fewer than 15 taps you get exactly the population model; with many, mostly yourself;
+in between you slide across smoothly and never fall off a cliff.
 
-Words the reader TAPS for help are blended in last, and count for far more each
-(see words.py): a tap names the exact word, the camera only the neighbourhood.
+Until v35 the camera taught the model as well: how long the eyes stayed on a word. That
+is off since 31 December 2026. The camera is one to two words and lines off, so it
+measures the neighbourhood, not the word: gaze moved 3 to 6 lines away gave the same
+"learned" pattern as the real one. And on all 17 texts tried, the page came out identical with
+it and without it. What it would have said can still be looked at, by running this file:
 
-For the gaze part, only sessions with trustworthy calibration are used -- a 300 px session's
-word attribution is noise, and training on noise would make the page worse.
+    python3 recorder/personalize.py
 """
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
@@ -81,28 +79,20 @@ def collect(conn, user_id):
 
 
 def fit(user_id=1, db_path=DB, verbose=True):
-    """GECO -> blended with this reader's gaze -> blended with this reader's taps.
-
-    The taps go last because they are exact. Either kind of evidence is enough
-    on its own; with neither, the general model stays (None)."""
+    """GECO, blended with this reader's taps. None = too few taps, the general model stays."""
     from recorder import words
     conn = _db.connect(db_path)
-    model = fit_gaze(user_id, db_path, verbose)
-    start = model["coef"] if model else dict(adapt.COEF)
-    coef, n, share = words.fit(words.taps(conn, user_id), start)
-    if share:
-        gaze = model["weight_you"] if model else 0.0
-        model = {**(model or {"intercept": adapt.INTERCEPT, "n_words": 0, "sessions": 0, "own_coef": None}),
-                 "coef": coef, "taps": n, "tap_share": round(share, 3),
-                 "weight_you": round(1 - (1 - gaze) * (1 - share), 3)}
-    if model:
-        _db.set_setting(conn, f"model_user_{user_id}", json.dumps(model))
-        if share and verbose:
-            print(f"with {n} tapped words: word_len {coef['word_len']:+.3f}  logfreq {coef['logfreq']:+.3f}")
+    coef, n, share = words.fit(words.taps(conn, user_id), dict(adapt.COEF))
+    model = {"from": "taps", "intercept": adapt.INTERCEPT, "coef": coef, "taps": n, "weight_you": round(share, 3)} if share else None
+    _db.set_setting(conn, f"model_user_{user_id}", json.dumps(model))      # null also clears one the camera taught
+    if verbose:
+        print(f"with {n} tapped words: word_len {coef['word_len']:+.3f}  logfreq {coef['logfreq']:+.3f}" if model else
+              f"{n} of the {words.MIN_TAPS} tapped words it needs, so the general model stays")
     return model
 
 
 def fit_gaze(user_id=1, db_path=DB, verbose=True):
+    """What the camera alone would say. To look at, never used by a page (see the top of this file)."""
     conn = _db.connect(db_path)
     _db.backfill_data_quality(conn)     # never train on sessions we know are broken
     rows = collect(conn, user_id)
@@ -154,8 +144,13 @@ def fit_gaze(user_id=1, db_path=DB, verbose=True):
 
 def load(conn, user_id):
     raw = _db.get_setting(conn, f"model_user_{user_id}")
-    return json.loads(raw) if raw else None
+    model = json.loads(raw) if raw else None
+    return model if model and model.get("from") == "taps" else None       # older ones were taught by the camera
 
 
 if __name__ == "__main__":
-    fit(int(sys.argv[1]) if len(sys.argv) > 1 else 1)
+    who = int(sys.argv[1]) if len(sys.argv) > 1 else 1
+    print("What the page uses, from tapped words:")
+    fit(who)
+    print("\nWhat the camera would have said (not used):")
+    fit_gaze(who)

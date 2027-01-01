@@ -297,8 +297,8 @@ class Home:
     def refit(self, a):
         from recorder import personalize
         m = personalize.fit(int(a["uid"]), DB_PATH, verbose=False)
-        return {"message": f"Updated. {m['weight_you']:.0%} of what the page expects to be hard now comes from your own reading."
-                if m else "There isn’t enough well-tracked reading yet, so the general model stays in use."}
+        return {"message": f"Updated. {m['weight_you']:.0%} of what the page expects to be hard now comes from the words you tapped."
+                if m else "It takes 15 tapped words to learn from, so the general model stays in use."}
 
     # -- pages
     def page(self, name="home.html"):

@@ -242,25 +242,13 @@ def build(user_id=1):
                        f"against {statistics.mean(map(len, easy)):.0f} for the words you read straight past, and "
                        f"{rare(hard):.0%} of them are rare words, against {rare(easy):.0%}.</p>")
     pm = personalize.load(conn, user_id)
-    if pm and not pm.get("own_coef"):
+    if pm:
         pstate_html = (f"<table><tr><td>learned from you</td><td>{bar(pm['weight_you']*100, 100, '%')}</td></tr>"
                        f"<tr><td>words you tapped</td><td>{pm.get('taps', 0)}</td></tr></table>")
-    elif pm:
-        pstate_html = (
-            f"<table><tr><td>learned from you</td><td>{bar(pm['weight_you']*100, 100, '%')}</td></tr>"
-            f"<tr><td>your words used</td><td>{pm['n_words']:,} from {pm['sessions']} well-calibrated sessions</td></tr>"
-            f"<tr><td>words you tapped</td><td>{pm.get('taps', 0)}</td></tr>"
-            f"<tr><td>your own effect of word length</td><td>{pm['own_coef']['word_len']:+.3f}</td></tr>"
-            f"<tr><td>general model's word length</td><td>+0.557</td></tr></table>"
-            "<p class='caveat'>Every session you record re-fits this. The blend shifts "
-            "toward you as your own reading accumulates &mdash; half yours at about 3,000 "
-            "well-tracked words. Only sessions calibrated under 150px are used, because "
-            "word-level gaze from a badly calibrated session is noise, and training on "
-            "noise would make the page worse rather than better.</p>")
     else:
-        pstate_html = ("<p class='caveat'>Not personalised yet &mdash; pages use the "
-                       "general reading model. It needs at least 150 words from sessions "
-                       "calibrated under 150px.</p>")
+        pstate_html = (f"<p class='caveat'>Not personalised yet: pages use the general reading model. It learns from the "
+                       f"words you tap, and starts at {words.MIN_TAPS}. You have tapped {len(hard)} so far. The camera does not "
+                       "teach it: a webcam can tell which part you are reading, but not which word.</p>")
 
     prefs = _db.get_prefs(conn, user_id)
     typo = prefs.get("typo") or {}
@@ -274,10 +262,10 @@ def build(user_id=1):
                                WHERE s.user_id=? AND e.kind='layout'""", (user_id,)).fetchone()[0]
     adapt_html = (
         "<table><tr><th>what</th><th>how it adapts</th></tr>"
-        f"<tr><td>what counts as hard</td><td>your own dwell data, refit after every "
-        f"well-calibrated session ({pm['weight_you']:.0%} you)</td></tr>" if pm else
+        f"<tr><td>what counts as hard</td><td>the words you tap, updated after every "
+        f"session ({pm['weight_you']:.0%} you)</td></tr>" if pm else
         "<table><tr><th>what</th><th>how it adapts</th></tr>"
-        "<tr><td>what counts as hard</td><td>general model until you have enough tracked reading</td></tr>")
+        "<tr><td>what counts as hard</td><td>general model until you have tapped 15 words</td></tr>")
     adapt_html += (
         f"<tr><td>how many words count as hard</td><td>follows your mode usage &mdash; more time in "
         f"Focus means a calmer Comfort</td></tr>"

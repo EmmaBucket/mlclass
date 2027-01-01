@@ -447,7 +447,7 @@ function eyesLine(r){
   const e = r.eyes, off = e && e.off, counts = " The parts you finished and the words you tapped are saved.";
   if (!off) return "The camera couldn’t follow your eyes this time." + counts;
   const how = "Left and right was " + off.across + ", up and down " + off.down + ".";
-  if (r.tracking === "good") return "The camera could follow your eyes. " + how + " This reading counts.";
+  if (r.tracking === "good") return "The camera could follow your eyes. " + how + " This reading counts for your pace.";
   if (e.level === "good") return "The eye check went well, but something in the reading itself was off, so the camera part is left out." + counts;
   if (e.level === "rough") return "The camera could tell which part you were reading, but not which word. " + how + counts;
   return how + " That isn’t enough to tell where you were reading." + counts;
